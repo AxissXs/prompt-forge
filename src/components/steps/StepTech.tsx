@@ -80,7 +80,7 @@ export function StepTech({ form, updateTech }: Props) {
         })}
         <div className="grid md:grid-cols-3 gap-5 pt-2">
           <Field label="Deploy target">
-            <Select value={form.tech.deployTarget} onChange={(v) => updateTech({ deployTarget: v })} options={[["vercel", "Vercel"], ["netlify", "Netlify"], ["cloudflare", "Cloudflare Pages"], ["railway", "Railway"], ["fly", "Fly.io"], ["aws", "AWS"], ["docker", "Docker / self-host"]]} />
+            <Select value={form.tech.deployTarget} onChange={(v) => updateTech({ deployTarget: v })} options={[["cloudflare", "Cloudflare Workers"], ["cloudflare-pages", "Cloudflare Pages"], ["vercel", "Vercel"], ["netlify", "Netlify"], ["railway", "Railway"], ["fly", "Fly.io"], ["aws", "AWS"], ["docker", "Docker / self-host"]]} />
           </Field>
           <Field label="API style">
             <Select value={form.tech.apiStyle} onChange={(v) => updateTech({ apiStyle: v })} options={[["tRPC typed + REST webhooks", "tRPC + REST"], ["REST OpenAPI", "REST OpenAPI"], ["GraphQL", "GraphQL"], ["gRPC", "gRPC"]]} />

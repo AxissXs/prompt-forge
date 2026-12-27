@@ -1,68 +1,142 @@
-# PromptForge — Deployment
+# PromptForge — Deployment (Cloudflare Workers)
 
-PromptForge ships with a **real, deployable backend** (NeonDB + serverless API +
-Google reCAPTCHA) and a **local fallback** so the static preview is fully
-functional without any server.
-
-## Architecture
+PromptForge v2 deploys as **one Cloudflare Worker** that serves both the
+static frontend (Workers Static Assets) and the JSON API under `/api/*`.
+The database is **Neon Postgres**, reached over HTTP via
+`@neondatabase/serverless` (edge-native — no pooler or Hyperdrive needed).
 
 ```
-src/services/backend.ts   ← single data layer
-   ├── VITE_API_BASE set   → calls /api/* (Neon-backed serverless functions)
-   └── not set (default)   → localStorage adapter (single-browser demo "DB")
+Browser ──► Cloudflare Worker ──► Neon Postgres (HTTP driver)
+              │  ├─ /            static Vite build (dist/)
+              │  └─ /api/*       worker/index.ts router
+              └─ public/_headers security headers + CSP for assets
 ```
 
-Auth, Explore (public templates + ideas), publishing, and private share links
-all work through this one abstraction, so going live only requires setting env
-vars — no UI changes.
+The frontend talks to `/api` through a single abstraction
+(`src/services/backend.ts`). Without `VITE_API_BASE` set it falls back to a
+localStorage adapter, so the static preview is fully functional with no
+server at all. Auth, Explore, publishing, private share links and profiles
+all work through that one interface — going live is env configuration only.
 
-## 1. Database (NeonDB / Postgres)
+## 1. Database (Neon)
 
 1. Create a project at https://neon.tech and copy the connection string.
-2. Apply the schema:
+2. Apply the schema (psql or paste into the Neon SQL editor):
+
    ```bash
    psql "$DATABASE_URL" -f db/schema.sql
    ```
-   Tables: `users`, `auth_sessions`, `ideas`, `templates`, `share_links`, `likes`.
 
-## 2. Serverless API
+   Tables: `users`, `auth_sessions`, `ideas`, `templates`, `share_links`,
+   `likes`, `login_attempts`.
 
-Deployable handlers live in `api/` (Vercel/Netlify/Cloudflare edge compatible),
-using `@neondatabase/serverless` over HTTP:
+   **Upgrading from v1?** Run `db/migrate-v2.sql` instead — see
+   [Upgrading from v1](#upgrading-from-v1) below for the two breaking
+   changes (password hashing + session storage).
 
-| Route          | Purpose                                            |
-| -------------- | -------------------------------------------------- |
-| `POST /api/auth`    | register / login / logout (+ reCAPTCHA verify) |
-| `GET  /api/auth`    | resolve current user from bearer token         |
-| `GET  /api/explore` | list public templates / ideas                  |
-| `POST /api/explore` | publish / unpublish / like                     |
-| `POST /api/share`   | create a private share link for an idea        |
-| `GET  /api/share`   | resolve a shared idea by token                 |
-
-Passwords are hashed with scrypt; sessions are opaque bearer tokens.
-
-## 3. Google reCAPTCHA v2
-
-- The demo uses Google's official **test site key** (always passes) so the
-  widget renders out of the box.
-- For production, register a key at https://www.google.com/recaptcha/admin and set:
-  - `VITE_RECAPTCHA_SITE_KEY` (frontend)
-  - `RECAPTCHA_SECRET_KEY` (serverless / verified server-side in `api/_lib.ts`)
-
-## 4. Environment variables
+## 2. Secrets
 
 ```bash
-# Frontend (build time)
-VITE_API_BASE=https://your-app.vercel.app/api
-VITE_RECAPTCHA_SITE_KEY=your_public_site_key
-
-# Serverless (runtime)
-DATABASE_URL=postgres://...neon.tech/...
-RECAPTCHA_SECRET_KEY=your_secret_key
+npx wrangler login
+npx wrangler secret put DATABASE_URL          # Neon connection string
+npx wrangler secret put RECAPTCHA_SECRET_KEY  # Google reCAPTCHA v3 secret
 ```
 
-Without `VITE_API_BASE`, the app runs entirely client-side using localStorage —
-ideal for local development and the static preview.
+`RECAPTCHA_SECRET_KEY` is optional: when unset, reCAPTCHA verification is
+disabled (check `GET /api/health` → `"recaptcha": "configured"|"disabled"`).
+Set it in production, together with the matching frontend site key.
+
+## 3. Build & deploy
+
+```bash
+cp .env.example .env   # set VITE_API_BASE=/api and VITE_RECAPTCHA_SITE_KEY
+npm install
+npm run deploy         # typecheck + vite build + wrangler deploy
+```
+
+`VITE_*` variables are **build-time**: they are baked into the bundle, so
+change them in `.env` and rebuild. Runtime config lives in `wrangler.toml`
+(`[vars]`, e.g. `ALLOWED_ORIGIN`) and Worker secrets.
+
+Verify the deployment:
+
+```bash
+curl https://<your-worker>.workers.dev/api/health
+# {"ok":true,"db":true,"recaptcha":"configured","version":"2.0.0"}
+```
+
+Custom domain: add a route in `wrangler.toml` or via the Cloudflare
+dashboard (Workers → your worker → Settings → Domains & Routes).
+
+## 4. Local development
+
+| Command | What it does |
+| ------- | ------------ |
+| `npm run dev` | Frontend only (offline localStorage backend). No keys needed. |
+| `npm run dev:worker` | Worker API + assets on <http://localhost:8787> |
+| `npm run dev:full` | Both together; Vite proxies `/api` → `:8787` |
+
+For full-stack local dev, copy `.dev.vars.example` to `.dev.vars` with a
+real `DATABASE_URL`, set `VITE_API_BASE=/api` in `.env`, then run
+`npm run dev:full`.
+
+## API summary
+
+| Route | Purpose |
+| ----- | ------- |
+| `POST /api/auth` | register / login / logout (+ reCAPTCHA verify, login throttling) |
+| `GET  /api/auth` | resolve current user from bearer token |
+| `GET  /api/explore?kind=templates\|ideas` | public listings (paginated, `likedByMe` when signed in) |
+| `GET  /api/explore?kind=idea&id=…` | one full public idea |
+| `POST /api/explore` | publish/unpublish (by client id), like (idempotent), count template use |
+| `POST /api/share` | create a private share link for an idea |
+| `GET  /api/share?token=…` | resolve a shared idea |
+| `GET  /api/profile?username=…` | public profile (no email) |
+| `POST /api/profile` | partial profile update (omitted fields unchanged, `""` clears) |
+| `POST /api/sync` | upsert this device's sessions/templates by client id |
+| `GET  /api/library` | which of my items are public (client ids) |
+| `GET  /api/health` | deployment health (db reachable? reCAPTCHA configured?) |
+
+Passwords are hashed with **PBKDF2-HMAC-SHA256 (WebCrypto, 120k iterations)**;
+sessions are opaque bearer tokens stored **SHA-256 hashed** at rest.
+Items are identified server-side by `(user_id, client_id)` upserts, so
+publish/unpublish/sync are idempotent no matter how often they run.
+
+## Upgrading from v1
+
+v1 shipped as Vercel/Netlify-style functions in `api/` over Neon with Node
+`scrypt` hashes. v2 replaces that with the single Worker in `worker/`.
+Two intentional breaking changes:
+
+1. **Passwords** — Workers have no `scryptSync`, so v2 hashes with PBKDF2.
+   v1 hashes cannot be verified; users must re-register. (Public content,
+   and everything in browsers' localStorage, is unaffected.)
+2. **Sessions** — tokens are now stored hashed; all v1 sessions are
+   invalidated and everyone signs in again.
+
+Run `db/migrate-v2.sql` once against your Neon database before deploying
+v2. It is idempotent and backfills the new denormalized Explore columns
+and idea like-counters from existing data.
+
+## Environment variables
+
+```bash
+# Build-time (frontend bundle — public values only)
+VITE_API_BASE=/api                        # same-origin Worker API
+VITE_RECAPTCHA_SITE_KEY=your_site_key     # omit → Google test key (demo)
+
+# Worker secrets (wrangler secret put)
+DATABASE_URL=postgres://...neon.tech/...  # Neon connection string
+RECAPTCHA_SECRET_KEY=your_secret_key      # optional but recommended
+
+# Worker vars (wrangler.toml [vars])
+ALLOWED_ORIGIN=*                          # CORS allow-list; set to your
+                                          # domain if the API is called
+                                          # cross-origin
+```
+
+Without `VITE_API_BASE=/api`, the app runs entirely client-side using
+localStorage — ideal for local development and the static preview.
 
 ## Features enabled by sign-in
 
@@ -70,3 +144,5 @@ ideal for local development and the static preview.
 - **Publish templates** — make a Prompt Studio template public (appears in Explore).
 - **Public ideas** — make a session public & explorable, with tags.
 - **Private share links** — `#/shared/<token>` read-only view of an idea, cloneable.
+- **Sync on sign-in** — optionally merge this device's local ideas/templates
+  into your account.

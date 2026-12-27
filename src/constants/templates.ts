@@ -153,7 +153,7 @@ ENGINEERING PRINCIPLES: {{codingAgent}}
 {{fileOrganization}}
 
 INSTRUCTIONS
-Generate a complete, modular Next.js 14 SaaS with app router, server actions, auth, Stripe, PostHog, AI nudge endpoints, Prisma schema, and all docs listed. Split components. Use server components where possible. No mega files.
+Generate a complete, modular Next.js SaaS (latest stable, app router) with server actions, auth, Stripe, PostHog, AI nudge endpoints, Prisma schema, and all docs listed. Split components. Use server components where possible. No mega files.
 {{extraInstructions}}
 `,
 

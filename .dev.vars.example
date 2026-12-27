@@ -1,0 +1,7 @@
+# Local Worker secrets for `npm run dev:worker` (wrangler dev).
+# Copy to `.dev.vars` (git-ignored) and fill in. In production these are
+# Worker secrets: `npx wrangler secret put DATABASE_URL` etc.
+
+DATABASE_URL=postgres://user:password@ep-xxx.aws.neon.tech/neondb?sslmode=require
+RECAPTCHA_SECRET_KEY=
+ALLOWED_ORIGIN=http://localhost:5173

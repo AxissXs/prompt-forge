@@ -189,8 +189,8 @@ export type AuthSession = {
 };
 
 export type PublicTemplate = {
-  id: string;            // public listing id
-  templateId: string;    // source template id
+  id: string;            // public listing id (server uuid / local id)
+  templateId: string;    // source template id (client id of the author)
   name: string;
   content: string;
   projectType: ProjectType;
@@ -199,21 +199,24 @@ export type PublicTemplate = {
   publishedAt: number;
   likes: number;
   uses: number;
+  likedByMe?: boolean;
 };
 
 export type PublicIdea = {
-  id: string;            // public listing id
-  sessionId: string;     // source session id
+  id: string;            // public listing id (server uuid / local id)
+  sessionId: string;     // source session id (client id of the author)
   name: string;
   projectName: string;
   oneLiner: string;
   projectType: ProjectType;
   tags: string[];
-  data: FormData;        // full snapshot
+  /** Full snapshot. Only present on single-item fetches (list payloads omit it). */
+  data?: FormData;
   authorId: string;
   authorName: string;
   publishedAt: number;
   likes: number;
+  likedByMe?: boolean;
 };
 
 export type ShareLink = {
@@ -225,4 +228,28 @@ export type ShareLink = {
   ownerId: string;
   ownerName: string;
   createdAt: number;
+};
+
+/** Resolved payload behind a private share link. */
+export type SharedIdea = {
+  name: string;
+  data: FormData;
+  ownerName: string;
+};
+
+/** Public profile of any user, as returned by GET /api/profile. */
+export type PublicProfile = {
+  id: string;
+  username: string;
+  displayName?: string;
+  avatarUrl?: string;
+  websiteUrl?: string;
+  socialLinks?: SocialLink[];
+  createdAt: number;
+};
+
+/** Which of the signed-in user's own items are currently public (client ids). */
+export type MyLibrary = {
+  templateClientIds: string[];
+  ideaClientIds: string[];
 };
