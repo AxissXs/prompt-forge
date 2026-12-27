@@ -9,13 +9,15 @@ PromptForge is a single-page app that walks you through nine guided steps — Vi
 - **Structured brief builder** — Form sections with smart defaults, chip groups, color pickers, reusable personas, and feature prioritization (P0/P1/P2).
 - **Strategy frameworks** — Choose from Simple, Lean Canvas, Business Model Canvas, Jobs-to-be-Done, or Value Proposition Canvas. Only the relevant fields show.
 - **Tech catalog** — Curated picks across frontend, backend, database, auth, AI, storage, and more, with inline recommendations.
-- **Prompt Studio** — Create and manage your own prompt templates with custom placeholders.
+- **Prompt Studio** — Create and manage your own prompt templates with custom placeholders, and publish them to Explore.
 - **Explore** — Browse public templates and ideas published by the community. Like, clone, and import.
-- **Auth** — Register/login with scrypt-hashed passwords and opaque bearer tokens, protected by Google reCAPTCHA.
+- **Auth** — Register/login with PBKDF2-hashed passwords (WebCrypto) and opaque, hashed-at-rest bearer tokens, protected by Cloudflare Turnstile (Google reCAPTCHA v3 fallback) and server-side login throttling.
 - **Private share links** — Share a read-only view of any idea via an unguessable URL (`#/shared/<token>`).
-- **User profiles** — Display name, avatar, website, and social links. All external links use `rel="nofollow noreferrer"`.
-- **Local-first** — Works entirely offline with localStorage. Set `VITE_API_BASE` to connect the NeonDB-backed serverless API.
-- **Single-file build** — All JS and CSS inlined into a single `index.html` via `vite-plugin-singlefile`.
+- **User profiles** — Display name, avatar, website, and social links (only http(s) URLs are rendered).
+- **Dashboard** — Your templates and ideas in one place: publish/unpublish, delete, likes/uses stats, plus change-password and account deletion.
+- **Admin panel** (admins only) — Overview analytics (signups chart, top content), user management (roles, ban/unban, delete), content moderation (unpublish/delete public items), and runtime settings (registration on/off, bot-protection mode, Turnstile site key) — secrets stay in Worker env, never in the DB.
+- **Import / export** — Download any idea as spec JSON and import it back on another device.
+- **Local-first** — Works entirely offline with localStorage. Set `VITE_API_BASE=/api` to connect the Cloudflare Worker API backed by Neon Postgres.
 
 ## Quick start
 
@@ -26,32 +28,35 @@ npm run dev
 
 Open the URL printed by Vite. The app runs fully client-side — no database or API keys needed to try it.
 
-To deploy the backend, see [DEPLOYMENT.md](DEPLOYMENT.md).
+For full-stack local development (`npm run dev:full`) and production deployment on Cloudflare Workers, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Tech stack
 
 | Layer | What |
 |-------|------|
 | Frontend | React 19, TypeScript, Vite 7, Tailwind CSS 4, Framer Motion |
-| Backend | Vercel/Netlify serverless functions (Node.js) |
-| Database | Neon (Postgres) via `@neondatabase/serverless` |
-| Auth | scrypt password hashing, opaque bearer tokens, Google reCAPTCHA v2 |
-| Misc | Zod validation, DOMPurify sanitization, inlined build |
+| Backend | Cloudflare Worker (`worker/`) serving the API and static assets |
+| Database | Neon (Postgres) via `@neondatabase/serverless` over HTTP |
+| Auth | PBKDF2-SHA256 600k iterations (WebCrypto), hashed opaque bearer tokens, Turnstile/reCAPTCHA v3 |
+| Misc | Zod validation (client + server), hashed build assets with security headers/CSP |
 
 ## Project structure
 
 ```
-api/              Serverless functions (auth, explore, share, sync, profile)
-db/schema.sql     Postgres schema
+worker/           Cloudflare Worker API (index router, auth, explore, share, profile, sync, shared lib)
+db/               Postgres schema (schema.sql) + v1→v2 migration (migrate-v2.sql)
+public/_headers   Security headers / CSP for static assets
+wrangler.toml     Worker + Static Assets configuration
 src/
   components/     React components (builder steps, UI primitives, modals)
   constants/      Default form data, tech catalog, prompt templates
-  context/        AuthContext (login state, token management)
+  context/        AuthContext (login state, token validation, profile updates)
   hooks/          useLocalStorage
-  services/       Backend abstraction (remote API or localStorage adapter)
-  utils/          Prompt builder, sanitization, validation, class name helpers
+  services/       Backend abstraction (Worker API or localStorage adapter)
+  utils/          Prompt builder, form normalization, clipboard/download/url helpers
   App.tsx         Main app shell, routing, session management
   types.ts        TypeScript types
+tests/            Vitest unit tests (prompt rendering, normalization, hashing, URL safety)
 ```
 
 ## Contributing
@@ -61,7 +66,7 @@ This project is **almost entirely written by various AI models** and reviewed by
 1. Fork the repo.
 2. Create a feature branch.
 3. Make your changes.
-4. Run `npm run build` to verify the build.
+4. Run `npm run build` and `npm test` to verify.
 5. Open a pull request.
 
 By submitting a pull request, you agree that your contributions may be used under the terms of the MIT license.

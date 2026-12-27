@@ -1,204 +1,407 @@
 import type {
-  AuthSession, User, FormData, PromptTemplate, Session,
-  PublicTemplate, PublicIdea,
+  AuthSession, User, FormData, PromptTemplate, Session, SocialLink,
+  PublicTemplate, PublicIdea, PublicProfile, SharedIdea, MyLibrary,
+  PublicSettings, MyContent, AdminOverview, AdminUserRow, AdminContentRow, AdminSettingsView,
 } from "../types";
 import { uid } from "../utils/uid";
-import { sanitize } from "../utils/sanitize";
+import { normalizeFormData } from "../utils/normalize";
 
 /**
- * Backend abstraction.
- * - When VITE_API_BASE is set, talks to the real Neon-backed serverless API.
- * - Otherwise uses a localStorage-backed adapter so the app is fully
- *   functional in the static preview (single-browser "shared DB").
+ * Backend abstraction — one interface, two implementations:
+ * - REMOTE: talks to the Cloudflare Worker API (`/api/*`, same origin in
+ *   production, or VITE_API_BASE when set to an absolute URL).
+ * - LOCAL: localStorage adapter so the app is fully functional as a static
+ *   site with no server (single-browser demo "DB").
+ *
+ * Set VITE_API_BASE=/api for a full-stack deployment, leave it unset
+ * (or set it to "local") for the offline demo mode.
  */
-const API_BASE = import.meta.env.VITE_API_BASE;
-export const IS_LOCAL_BACKEND = !API_BASE;
+const RAW_API_BASE = (import.meta.env.VITE_API_BASE ?? "").trim().replace(/\/+$/, "");
+export const IS_LOCAL_BACKEND = !RAW_API_BASE || RAW_API_BASE === "local";
+const API_BASE = IS_LOCAL_BACKEND ? "" : RAW_API_BASE;
+
+export type ProfilePatch = {
+  displayName?: string;
+  avatarUrl?: string;
+  websiteUrl?: string;
+  socialLinks?: SocialLink[];
+};
+
+type LikeResult = { likes: number; liked: boolean };
+
+export interface BackendApi {
+  me(token: string): Promise<User | null>;
+  register(email: string, username: string, password: string, recaptchaToken: string): Promise<AuthSession>;
+  login(email: string, password: string, recaptchaToken: string): Promise<AuthSession>;
+  logout(token: string): Promise<void>;
+  listPublicTemplates(token?: string | null): Promise<PublicTemplate[]>;
+  listPublicIdeas(token?: string | null): Promise<PublicIdea[]>;
+  getPublicIdea(id: string): Promise<PublicIdea | null>;
+  publishTemplate(token: string, template: PromptTemplate): Promise<void>;
+  unpublishTemplate(token: string, clientId: string): Promise<void>;
+  publishIdea(token: string, session: Session, tags: string[]): Promise<void>;
+  unpublishIdea(token: string, clientId: string): Promise<void>;
+  getMyLibrary(token: string): Promise<MyLibrary>;
+  like(token: string, kind: "template" | "idea", id: string): Promise<LikeResult>;
+  useTemplate(token: string | null, id: string): Promise<void>;
+  createShareLink(token: string, session: Session): Promise<string>;
+  resolveShare(token: string): Promise<SharedIdea | null>;
+  getUserProfile(username: string): Promise<PublicProfile | null>;
+  updateProfile(token: string, patch: ProfilePatch): Promise<User>;
+  sync(token: string, sessions: Session[], templates: PromptTemplate[]): Promise<void>;
+  getPublicSettings(): Promise<PublicSettings>;
+  getMyContent(token: string): Promise<MyContent>;
+  deleteMyTemplate(token: string, clientId: string): Promise<void>;
+  deleteMyIdea(token: string, clientId: string): Promise<void>;
+  changePassword(token: string, currentPassword: string, newPassword: string): Promise<void>;
+  deleteAccount(token: string, password: string): Promise<void>;
+  getAdminOverview(token: string): Promise<AdminOverview>;
+  listAdminUsers(token: string, q: string, limit: number, offset: number): Promise<AdminUserRow[]>;
+  listAdminContent(token: string, kind: "templates" | "ideas", q: string, scope: "public" | "all", limit: number, offset: number): Promise<AdminContentRow[]>;
+  adminAction(token: string, body: Record<string, unknown>): Promise<void>;
+  getAdminSettings(token: string): Promise<AdminSettingsView>;
+}
+
+/* ============================ shared normalization ============================ */
+
+function toEpoch(v: unknown): number {
+  if (typeof v === "number") return v;
+  if (typeof v === "string") {
+    const t = Date.parse(v);
+    return Number.isNaN(t) ? 0 : t;
+  }
+  return 0;
+}
+
+/** Coerce snake_case or camelCase API rows into the frontend User shape. */
+function normalizeUser(raw: any): User {
+  return {
+    id: String(raw?.id ?? ""),
+    email: String(raw?.email ?? ""),
+    username: String(raw?.username ?? ""),
+    role: raw?.role === "admin" ? "admin" : "user",
+    displayName: raw?.displayName ?? raw?.display_name ?? undefined,
+    avatarUrl: raw?.avatarUrl ?? raw?.avatar_url ?? undefined,
+    websiteUrl: raw?.websiteUrl ?? raw?.website_url ?? undefined,
+    socialLinks: Array.isArray(raw?.socialLinks ?? raw?.social_links)
+      ? (raw?.socialLinks ?? raw?.social_links)
+      : undefined,
+    createdAt: toEpoch(raw?.createdAt ?? raw?.created_at),
+  };
+}
+
+function normalizePublicTemplate(raw: any): PublicTemplate {
+  return {
+    id: String(raw?.id ?? ""),
+    templateId: String(raw?.templateId ?? raw?.template_id ?? raw?.id ?? ""),
+    name: String(raw?.name ?? "Untitled template"),
+    content: String(raw?.content ?? ""),
+    projectType: raw?.projectType ?? raw?.project_type ?? "webapp",
+    authorId: String(raw?.authorId ?? raw?.author_id ?? ""),
+    authorName: String(raw?.authorName ?? raw?.author_name ?? "unknown"),
+    publishedAt: toEpoch(raw?.publishedAt ?? raw?.published_at),
+    likes: Number(raw?.likes ?? 0) || 0,
+    uses: Number(raw?.uses ?? 0) || 0,
+    likedByMe: Boolean(raw?.likedByMe ?? raw?.liked),
+  };
+}
+
+function normalizePublicIdea(raw: any): PublicIdea {
+  const data = raw?.data ? normalizeFormData(raw.data) : undefined;
+  return {
+    id: String(raw?.id ?? ""),
+    sessionId: String(raw?.sessionId ?? raw?.session_id ?? raw?.client_id ?? raw?.id ?? ""),
+    name: String(raw?.name ?? "Untitled"),
+    projectName: String(raw?.projectName ?? raw?.project_name ?? data?.vision.projectName ?? raw?.name ?? "Untitled idea"),
+    oneLiner: String(raw?.oneLiner ?? raw?.one_liner ?? data?.vision.oneLiner ?? ""),
+    projectType: raw?.projectType ?? raw?.project_type ?? data?.vision.projectType ?? "webapp",
+    tags: Array.isArray(raw?.tags) ? raw.tags.filter((t: unknown) => typeof t === "string") : [],
+    data,
+    authorId: String(raw?.authorId ?? raw?.author_id ?? ""),
+    authorName: String(raw?.authorName ?? raw?.author_name ?? "unknown"),
+    publishedAt: toEpoch(raw?.publishedAt ?? raw?.published_at),
+    likes: Number(raw?.likes ?? 0) || 0,
+    likedByMe: Boolean(raw?.likedByMe ?? raw?.liked),
+  };
+}
 
 /* ============================ REMOTE ADAPTER ============================ */
-function authHeaders(token?: string): Record<string, string> {
+
+function authHeaders(token?: string | null): Record<string, string> {
   return token ? { authorization: `Bearer ${token}` } : {};
 }
 
-const remote = {
-  async register(email: string, username: string, password: string, recaptchaToken: string) {
-    const r = await fetch(`${API_BASE}/auth`, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "register", email, username, password, recaptchaToken }),
-    });
-    if (!r.ok) throw new Error((await r.json()).error || "Register failed");
-    return (await r.json()) as AuthSession;
-  },
-  async login(email: string, password: string, recaptchaToken: string) {
-    const r = await fetch(`${API_BASE}/auth`, {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "login", email, password, recaptchaToken }),
-    });
-    if (!r.ok) throw new Error((await r.json()).error || "Login failed");
-    return (await r.json()) as AuthSession;
-  },
-  async logout(token: string) {
-    await fetch(`${API_BASE}/auth`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders(token) }, body: JSON.stringify({ action: "logout" }) });
-  },
-  async listPublicTemplates() {
-    const r = await fetch(`${API_BASE}/explore?kind=templates`);
-    return ((await r.json()).items ?? []) as PublicTemplate[];
-  },
-  async listPublicIdeas() {
-    const r = await fetch(`${API_BASE}/explore?kind=ideas`);
-    return ((await r.json()).items ?? []) as PublicIdea[];
-  },
-  async setTemplatePublic(token: string, id: string, pub: boolean) {
-    await fetch(`${API_BASE}/explore`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders(token) }, body: JSON.stringify({ action: pub ? "publishTemplate" : "unpublishTemplate", id }) });
-  },
-  async setIdeaPublic(token: string, _id: string, pub: boolean, payload?: { name: string; data: FormData }) {
-    await fetch(`${API_BASE}/explore`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders(token) }, body: JSON.stringify({ action: pub ? "publishIdea" : "unpublishIdea", name: payload?.name, data: payload?.data }) });
-  },
-  async like(token: string, kind: "template" | "idea", id: string) {
-    await fetch(`${API_BASE}/explore`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders(token) }, body: JSON.stringify({ action: "like", kind, id }) });
-  },
-  async createShareLink(token: string, _ideaId: string, payload?: { name: string; data: FormData }) {
-    const r = await fetch(`${API_BASE}/share`, { method: "POST", headers: { "content-type": "application/json", ...authHeaders(token) }, body: JSON.stringify({ name: payload?.name, data: payload?.data }) });
-    return (await r.json()).token as string;
-  },
-  async resolveShare(token: string) {
-    const r = await fetch(`${API_BASE}/share?token=${encodeURIComponent(token)}`);
-    if (!r.ok) return null;
-    return (await r.json()).item as { name: string; data: FormData; owner_name: string };
-  },
-  async getUserProfile(username: string) {
-    const r = await fetch(`${API_BASE}/profile?username=${encodeURIComponent(username)}`);
-    if (!r.ok) return null;
-    return r.json() as Promise<{ id: string; username: string; displayName?: string; avatarUrl?: string; websiteUrl?: string; socialLinks?: { platform: string; url: string }[]; createdAt: number }>;
-  },
-  async updateProfile(token: string, data: { displayName?: string; avatarUrl?: string; websiteUrl?: string; socialLinks?: { platform: string; url: string }[] }) {
-    const r = await fetch(`${API_BASE}/profile`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...authHeaders(token) },
-      body: JSON.stringify(data),
-    });
-    if (!r.ok) throw new Error((await r.json()).error || "Profile update failed");
-  },
-  async sync(token: string, sessions: any[], templates: any[]) {
-    await fetch(`${API_BASE}/sync`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...authHeaders(token) },
-      body: JSON.stringify({ sessions, templates }),
-    });
-  },
-};
-
-/* ============================ LOCAL ADAPTER ============================ */
-const LS = {
-  users: "pf_users", pubT: "pf_public_templates", pubI: "pf_public_ideas",
-  shares: "pf_shares", likes: "pf_likes",
-};
-type StoredUser = User & { passwordHash: string };
-type PublicProfile = { id: string; username: string; displayName?: string; avatarUrl?: string; websiteUrl?: string; socialLinks?: { platform: string; url: string }[]; createdAt: number };
-const read = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
-const write = (k: string, v: unknown) => localStorage.setItem(k, JSON.stringify(v));
-const hash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) { h = (h << 5) - h + s.charCodeAt(i); h |= 0; } return String(h); };
-const delay = (ms = 280) => new Promise((r) => setTimeout(r, ms));
-
-function sanitizeStrings<T>(obj: T): T {
-  if (typeof obj === "string") return sanitize(obj) as T;
-  if (Array.isArray(obj)) return obj.map(sanitizeStrings) as T;
-  if (obj && typeof obj === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(obj)) {
-      out[k] = sanitizeStrings(v);
-    }
-    return out as T;
+async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${API_BASE}${path}`, init);
+  } catch {
+    throw new Error("Network error — please check your connection and try again");
   }
-  return obj;
 }
 
-const local = {
-  async register(email: string, username: string, password: string, recaptchaToken: string): Promise<AuthSession> {
-    await delay();
-    if (!recaptchaToken) throw new Error("Please complete the reCAPTCHA");
-    const users = read<StoredUser[]>(LS.users, []);
-    if (users.some((u) => u.email === email)) throw new Error("Email already registered");
-    if (users.some((u) => u.username === username)) throw new Error("Username already taken");
-    const user: User = { id: uid(), email, username, createdAt: Date.now() };
-    users.push({ ...user, passwordHash: hash(password) });
-    write(LS.users, users);
-    return { token: `local-${user.id}`, user };
+async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const r = await apiFetch(path, init);
+  const data = (await r.json().catch(() => ({}))) as any;
+  if (!r.ok) throw new Error(data?.error || `Request failed (${r.status})`);
+  return data as T;
+}
+
+function postJson(token: string | null | undefined, body: unknown): RequestInit {
+  return {
+    method: "POST",
+    headers: { "content-type": "application/json", ...authHeaders(token) },
+    body: JSON.stringify(body),
+  };
+}
+
+const remote: BackendApi = {
+  async me(token) {
+    const r = await apiFetch("/auth", { headers: authHeaders(token) });
+    if (r.status === 401) return null;
+    const data = (await r.json().catch(() => ({}))) as any;
+    if (!r.ok) throw new Error(data?.error || `Request failed (${r.status})`);
+    return data.user ? normalizeUser(data.user) : null;
   },
-  async login(email: string, password: string, recaptchaToken: string): Promise<AuthSession> {
-    await delay();
-    if (!recaptchaToken) throw new Error("Please complete the reCAPTCHA");
-    const users = read<StoredUser[]>(LS.users, []);
-    const u = users.find((x) => x.email === email);
-    if (!u || u.passwordHash !== hash(password)) throw new Error("Invalid email or password");
-    const { passwordHash, ...user } = u;
-    return { token: `local-${user.id}`, user };
+  async register(email, username, password, recaptchaToken) {
+    const data = await apiJson<any>("/auth", postJson(null, { action: "register", email, username, password, recaptchaToken }));
+    return { token: data.token, user: normalizeUser(data.user) };
   },
-  async logout() { /* no-op locally */ },
-  async listPublicTemplates(): Promise<PublicTemplate[]> {
-    await delay(120);
-    return read<PublicTemplate[]>(LS.pubT, []).sort((a, b) => b.likes - a.likes || b.publishedAt - a.publishedAt).map((t) => sanitizeStrings(t));
+  async login(email, password, recaptchaToken) {
+    const data = await apiJson<any>("/auth", postJson(null, { action: "login", email, password, recaptchaToken }));
+    return { token: data.token, user: normalizeUser(data.user) };
   },
-  async listPublicIdeas(): Promise<PublicIdea[]> {
-    await delay(120);
-    return read<PublicIdea[]>(LS.pubI, []).sort((a, b) => b.publishedAt - a.publishedAt).map((i) => sanitizeStrings(i));
-  },
-  async setTemplatePublic(_t: string, _id: string, _pub: boolean) { /* handled by publishTemplate */ },
-  async setIdeaPublic(_t: string, _id: string, _pub: boolean) { /* handled by publishIdea */ },
-  async like(_token: string, kind: "template" | "idea", id: string) {
-    if (kind === "template") {
-      const list = read<PublicTemplate[]>(LS.pubT, []);
-      const i = list.findIndex((x) => x.id === id); if (i >= 0) { list[i].likes++; write(LS.pubT, list); }
-    } else {
-      const list = read<PublicIdea[]>(LS.pubI, []);
-      const i = list.findIndex((x) => x.id === id); if (i >= 0) { list[i].likes++; write(LS.pubI, list); }
+  async logout(token) {
+    try {
+      await apiFetch("/auth", postJson(token, { action: "logout" }));
+    } catch {
+      /* best-effort: the client discards the token either way */
     }
   },
-  async createShareLink(_token: string, ideaId: string, payload?: { name: string; data: FormData; owner: User }) {
-    const token = uid() + uid();
-    const shares = read<Record<string, any>>(LS.shares, {});
-    shares[token] = { name: payload?.name, data: payload?.data, owner_name: payload?.owner.username, sessionId: ideaId };
-    write(LS.shares, shares);
-    return token;
+  async listPublicTemplates(token) {
+    const data = await apiJson<any>("/explore?kind=templates", { headers: authHeaders(token) });
+    return (Array.isArray(data.items) ? data.items : []).map(normalizePublicTemplate);
   },
-  async resolveShare(token: string) {
-    await delay(120);
-    const shares = read<Record<string, any>>(LS.shares, {});
-    const item = shares[token] ?? null;
-    return item ? sanitizeStrings(item) : null;
+  async listPublicIdeas(token) {
+    const data = await apiJson<any>("/explore?kind=ideas", { headers: authHeaders(token) });
+    return (Array.isArray(data.items) ? data.items : []).map(normalizePublicIdea);
   },
-  async getUserProfile(username: string): Promise<PublicProfile | null> {
-    await delay(120);
-    const users = read<StoredUser[]>(LS.users, []);
-    const u = users.find((x) => x.username === username);
-    if (!u) return null;
-    const { passwordHash: _, ...user } = u;
-    return user;
+  async getPublicIdea(id) {
+    const r = await apiFetch(`/explore?kind=idea&id=${encodeURIComponent(id)}`);
+    if (r.status === 404) return null;
+    const data = (await r.json().catch(() => ({}))) as any;
+    if (!r.ok) throw new Error(data?.error || `Request failed (${r.status})`);
+    return data.item ? normalizePublicIdea(data.item) : null;
   },
-  async updateProfile(_token: string, data: { displayName?: string; avatarUrl?: string; websiteUrl?: string; socialLinks?: { platform: string; url: string }[] }) {
-    await delay(150);
-    const session = JSON.parse(localStorage.getItem("pf_auth_session") || "null");
-    if (!session) throw new Error("Not logged in");
-    const users = read<StoredUser[]>(LS.users, []);
-    const idx = users.findIndex((u) => u.id === session.user.id);
-    if (idx < 0) throw new Error("User not found");
-    if (data.displayName !== undefined) users[idx].displayName = data.displayName;
-    if (data.avatarUrl !== undefined) users[idx].avatarUrl = data.avatarUrl;
-    if (data.websiteUrl !== undefined) users[idx].websiteUrl = data.websiteUrl;
-    if (data.socialLinks !== undefined) users[idx].socialLinks = data.socialLinks;
-    write(LS.users, users);
-    // Update the session in localStorage too
-    const updated = { ...users[idx] };
-    const { passwordHash: _, ...user } = updated;
-    session.user = user;
-    localStorage.setItem("pf_auth_session", JSON.stringify(session));
+  async publishTemplate(token, t) {
+    await apiJson("/explore", postJson(token, {
+      action: "publishTemplate", clientId: t.id, name: t.name, content: t.content, projectType: t.projectType,
+    }));
   },
-  async sync(_token: string, _sessions: any[], _templates: any[]) {
-    await delay(350); // simulation delay
+  async unpublishTemplate(token, clientId) {
+    await apiJson("/explore", postJson(token, { action: "unpublishTemplate", clientId }));
+  },
+  async publishIdea(token, s, tags) {
+    await apiJson("/explore", postJson(token, {
+      action: "publishIdea", clientId: s.id, name: s.name, tags, data: s.data,
+    }));
+  },
+  async unpublishIdea(token, clientId) {
+    await apiJson("/explore", postJson(token, { action: "unpublishIdea", clientId }));
+  },
+  async getMyLibrary(token) {
+    const data = await apiJson<any>("/library", { headers: authHeaders(token) });
+    return {
+      templateClientIds: Array.isArray(data.templateClientIds) ? data.templateClientIds : [],
+      ideaClientIds: Array.isArray(data.ideaClientIds) ? data.ideaClientIds : [],
+    };
+  },
+  async like(token, kind, id) {
+    const data = await apiJson<any>("/explore", postJson(token, { action: "like", kind, id }));
+    return { likes: Number(data.likes ?? 0) || 0, liked: Boolean(data.liked) };
+  },
+  async useTemplate(token, id) {
+    try {
+      await apiJson("/explore", postJson(token, { action: "useTemplate", id }));
+    } catch {
+      /* usage counters are best-effort telemetry */
+    }
+  },
+  async createShareLink(token, s) {
+    const data = await apiJson<any>("/share", postJson(token, { clientId: s.id, name: s.name, data: s.data }));
+    if (!data?.token) throw new Error("Failed to create share link");
+    return data.token as string;
+  },
+  async resolveShare(token) {
+    const r = await apiFetch(`/share?token=${encodeURIComponent(token)}`);
+    if (r.status === 404) return null;
+    const data = (await r.json().catch(() => ({}))) as any;
+    if (!r.ok) throw new Error(data?.error || `Request failed (${r.status})`);
+    if (!data?.item) return null;
+    return {
+      name: String(data.item.name ?? "Untitled"),
+      data: normalizeFormData(data.item.data),
+      ownerName: String(data.item.ownerName ?? data.item.owner_name ?? "someone"),
+    };
+  },
+  async getUserProfile(username) {
+    const r = await apiFetch(`/profile?username=${encodeURIComponent(username)}`);
+    if (r.status === 404) return null;
+    const data = (await r.json().catch(() => ({}))) as any;
+    if (!r.ok) throw new Error(data?.error || `Request failed (${r.status})`);
+    const u = normalizeUser(data);
+    return {
+      id: u.id, username: u.username, displayName: u.displayName,
+      avatarUrl: u.avatarUrl, websiteUrl: u.websiteUrl,
+      socialLinks: u.socialLinks ?? [], createdAt: u.createdAt,
+    };
+  },
+  async updateProfile(token, patch) {
+    const data = await apiJson<any>("/profile", postJson(token, patch));
+    return normalizeUser(data.user);
+  },
+  async sync(token, sessions, templates) {
+    await apiJson("/sync", postJson(token, {
+      sessions: sessions.map((s) => ({ id: s.id, name: s.name, data: s.data })),
+      // No isPublic here: syncing must preserve the server-side public flag.
+      templates: templates.map((t) => ({ id: t.id, name: t.name, content: t.content, projectType: t.projectType })),
+    }));
+  },
+  async getPublicSettings() {
+    const data = await apiJson<any>("/settings");
+    return normalizePublicSettings(data);
+  },
+  async getMyContent(token) {
+    const data = await apiJson<any>("/me", { headers: authHeaders(token) });
+    return {
+      stats: {
+        templates: Number(data.stats?.templates ?? 0),
+        publicTemplates: Number(data.stats?.publicTemplates ?? 0),
+        ideas: Number(data.stats?.ideas ?? 0),
+        publicIdeas: Number(data.stats?.publicIdeas ?? 0),
+        likesReceived: Number(data.stats?.likesReceived ?? 0),
+        usesReceived: Number(data.stats?.usesReceived ?? 0),
+      },
+      templates: (Array.isArray(data.templates) ? data.templates : []).map((r: any) => ({
+        id: String(r.id), clientId: String(r.clientId), name: String(r.name ?? "Untitled"),
+        projectType: r.projectType, isPublic: Boolean(r.isPublic),
+        likes: Number(r.likes ?? 0) || 0, uses: Number(r.uses ?? 0) || 0,
+        updatedAt: Number(r.updatedAt ?? 0) || 0,
+      })),
+      ideas: (Array.isArray(data.ideas) ? data.ideas : []).map((r: any) => ({
+        id: String(r.id), clientId: String(r.clientId), name: String(r.name ?? "Untitled"),
+        projectName: String(r.projectName ?? r.name ?? "Untitled"),
+        projectType: r.projectType, isPublic: Boolean(r.isPublic),
+        likes: Number(r.likes ?? 0) || 0, updatedAt: Number(r.updatedAt ?? 0) || 0,
+      })),
+    };
+  },
+  async deleteMyTemplate(token, clientId) {
+    await apiJson("/me", postJson(token, { action: "deleteTemplate", clientId }));
+  },
+  async deleteMyIdea(token, clientId) {
+    await apiJson("/me", postJson(token, { action: "deleteIdea", clientId }));
+  },
+  async changePassword(token, currentPassword, newPassword) {
+    await apiJson("/me", postJson(token, { action: "changePassword", currentPassword, newPassword }));
+  },
+  async deleteAccount(token, password) {
+    await apiJson("/me", postJson(token, { action: "deleteAccount", password }));
+  },
+  async getAdminOverview(token) {
+    return apiJson<AdminOverview>("/admin?view=overview", { headers: authHeaders(token) });
+  },
+  async listAdminUsers(token, q, limit, offset) {
+    const data = await apiJson<any>(`/admin?view=users&q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`, { headers: authHeaders(token) });
+    return (Array.isArray(data.items) ? data.items : []).map((r: any) => ({
+      id: String(r.id), email: String(r.email ?? ""), username: String(r.username ?? ""),
+      role: r.role === "admin" ? "admin" as const : "user" as const,
+      banned: Boolean(r.banned), createdAt: Number(r.createdAt ?? 0) || 0,
+      templatesCount: Number(r.templatesCount ?? 0), ideasCount: Number(r.ideasCount ?? 0),
+      likesReceived: Number(r.likesReceived ?? 0),
+    }));
+  },
+  async listAdminContent(token, kind, q, scope, limit, offset) {
+    const data = await apiJson<any>(`/admin?view=content&kind=${kind}&scope=${scope}&q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`, { headers: authHeaders(token) });
+    return (Array.isArray(data.items) ? data.items : []).map((r: any) => ({
+      id: String(r.id), name: String(r.name ?? "Untitled"), projectType: r.projectType,
+      isPublic: Boolean(r.isPublic), likes: Number(r.likes ?? 0) || 0, uses: Number(r.uses ?? 0) || 0,
+      author: String(r.author ?? ""), updatedAt: Number(r.updatedAt ?? 0) || 0,
+    }));
+  },
+  async adminAction(token, body) {
+    await apiJson("/admin", postJson(token, body));
+  },
+  async getAdminSettings(token) {
+    const data = await apiJson<any>("/admin?view=settings", { headers: authHeaders(token) });
+    return {
+      settings: normalizePublicSettings(data.settings),
+      env: {
+        turnstileSecretConfigured: Boolean(data.env?.turnstileSecretConfigured),
+        recaptchaSecretConfigured: Boolean(data.env?.recaptchaSecretConfigured),
+        adminEmailsConfigured: Boolean(data.env?.adminEmailsConfigured),
+        allowedOrigin: String(data.env?.allowedOrigin ?? "*"),
+      },
+    };
   },
 };
 
-/* ─── Local-only helpers for publish (need full payload client-side) ─── */
-export function localPublishTemplate(t: PromptTemplate, author: User) {
+function normalizePublicSettings(raw: any): PublicSettings {
+  const mode = raw?.botProtectionMode;
+  return {
+    registrationEnabled: raw?.registrationEnabled !== false,
+    botProtectionMode: mode === "turnstile" || mode === "recaptcha" || mode === "disabled" ? mode : "auto",
+    turnstileSiteKey: String(raw?.turnstileSiteKey ?? ""),
+  };
+}
+
+/* ============================ LOCAL ADAPTER ============================
+ * Single-browser demo DB backed by localStorage. Passwords are hashed
+ * with a toy hash here ONLY because there is no server — never reuse
+ * this adapter for a real deployment. The Worker API hashes properly
+ * with PBKDF2 (WebCrypto) server-side.
+ */
+const LS = {
+  users: "pf_users", pubT: "pf_public_templates", pubI: "pf_public_ideas",
+  shares: "pf_shares", likes: "pf_likes_v1",
+  sessions: "promptforge_sessions_v3", customTemplates: "promptforge_custom_templates_v1",
+};
+type StoredUser = User & { passwordHash: string };
+const read = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
+const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* quota */ } };
+const demoHash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) { h = (h << 5) - h + s.charCodeAt(i); h |= 0; } return String(h); };
+const delay = (ms = 200) => new Promise((r) => setTimeout(r, ms));
+
+function stripUser(u: StoredUser): User {
+  const { passwordHash: _ignored, ...user } = u;
+  return { ...user, role: user.role === "admin" ? "admin" : "user" };
+}
+
+/** Local tokens look like `local-<userId>`. */
+function userIdFromToken(token?: string | null): string | null {
+  if (!token || !token.startsWith("local-")) return null;
+  return token.slice("local-".length);
+}
+
+function findLocalUser(id: string | null): StoredUser | null {
+  if (!id) return null;
+  return read<StoredUser[]>(LS.users, []).find((u) => u.id === id) ?? null;
+}
+
+function likedIdsFor(userId: string | null): Set<string> {
+  if (!userId) return new Set();
+  const all = read<Record<string, string[]>>(LS.likes, {});
+  return new Set(all[userId] ?? []);
+}
+
+function recordLike(userId: string, entryId: string) {
+  const all = read<Record<string, string[]>>(LS.likes, {});
+  const set = new Set(all[userId] ?? []);
+  set.add(entryId);
+  all[userId] = [...set];
+  write(LS.likes, all);
+}
+
+function publishTemplateLocal(t: PromptTemplate, author: User) {
   const list = read<PublicTemplate[]>(LS.pubT, []);
   const existing = list.findIndex((x) => x.templateId === t.id);
   const entry: PublicTemplate = {
@@ -206,34 +409,257 @@ export function localPublishTemplate(t: PromptTemplate, author: User) {
     templateId: t.id, name: t.name, content: t.content, projectType: t.projectType,
     authorId: author.id, authorName: author.username, publishedAt: Date.now(),
     likes: existing >= 0 ? list[existing].likes : 0, uses: existing >= 0 ? list[existing].uses : 0,
+    likedByMe: existing >= 0 ? list[existing].likedByMe : false,
   };
   if (existing >= 0) list[existing] = entry; else list.unshift(entry);
   write(LS.pubT, list);
 }
-export function localUnpublishTemplate(templateId: string) {
-  write(LS.pubT, read<PublicTemplate[]>(LS.pubT, []).filter((x) => x.templateId !== templateId));
-}
-export function localPublishIdea(s: Session, author: User, tags: string[]) {
+
+function publishIdeaLocal(s: Session, author: User, tags: string[]) {
+  const data = normalizeFormData(s.data);
   const list = read<PublicIdea[]>(LS.pubI, []);
   const existing = list.findIndex((x) => x.sessionId === s.id);
   const entry: PublicIdea = {
     id: existing >= 0 ? list[existing].id : uid(),
-    sessionId: s.id, name: s.name, projectName: s.data.vision.projectName,
-    oneLiner: s.data.vision.oneLiner, projectType: s.data.vision.projectType, tags,
-    data: s.data, authorId: author.id, authorName: author.username,
+    sessionId: s.id, name: s.name, projectName: data.vision.projectName,
+    oneLiner: data.vision.oneLiner, projectType: data.vision.projectType, tags,
+    data, authorId: author.id, authorName: author.username,
     publishedAt: Date.now(), likes: existing >= 0 ? list[existing].likes : 0,
+    likedByMe: existing >= 0 ? list[existing].likedByMe : false,
   };
   if (existing >= 0) list[existing] = entry; else list.unshift(entry);
   write(LS.pubI, list);
 }
-export function localUnpublishIdea(sessionId: string) {
-  write(LS.pubI, read<PublicIdea[]>(LS.pubI, []).filter((x) => x.sessionId !== sessionId));
-}
-export function localIsTemplatePublic(templateId: string) {
-  return read<PublicTemplate[]>(LS.pubT, []).some((x) => x.templateId === templateId);
-}
-export function localIsIdeaPublic(sessionId: string) {
-  return read<PublicIdea[]>(LS.pubI, []).some((x) => x.sessionId === sessionId);
-}
 
-export const backend = API_BASE ? remote : local;
+const local: BackendApi = {
+  async me(token) {
+    await delay(80);
+    const u = findLocalUser(userIdFromToken(token));
+    return u ? stripUser(u) : null;
+  },
+  async register(email, username, password, recaptchaToken) {
+    await delay();
+    if (!recaptchaToken) throw new Error("Please complete the reCAPTCHA");
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanUsername = username.trim();
+    const users = read<StoredUser[]>(LS.users, []);
+    if (users.some((u) => u.email.toLowerCase() === cleanEmail)) throw new Error("Email already registered");
+    if (users.some((u) => u.username.toLowerCase() === cleanUsername.toLowerCase())) throw new Error("Username already taken");
+    const user: User = { id: uid(), email: cleanEmail, username: cleanUsername, role: "user", createdAt: Date.now() };
+    users.push({ ...user, passwordHash: demoHash(password) });
+    write(LS.users, users);
+    return { token: `local-${user.id}`, user };
+  },
+  async login(email, password, recaptchaToken) {
+    await delay();
+    if (!recaptchaToken) throw new Error("Please complete the reCAPTCHA");
+    const cleanEmail = email.trim().toLowerCase();
+    const users = read<StoredUser[]>(LS.users, []);
+    const u = users.find((x) => x.email.toLowerCase() === cleanEmail);
+    if (!u || u.passwordHash !== demoHash(password)) throw new Error("Invalid email or password");
+    return { token: `local-${u.id}`, user: stripUser(u) };
+  },
+  async logout() { /* no-op locally */ },
+  async listPublicTemplates(token) {
+    await delay(120);
+    const liked = likedIdsFor(userIdFromToken(token));
+    return read<PublicTemplate[]>(LS.pubT, [])
+      .sort((a, b) => b.likes - a.likes || b.publishedAt - a.publishedAt)
+      .map((t) => ({ ...t, likedByMe: liked.has(t.id) }));
+  },
+  async listPublicIdeas(token) {
+    await delay(120);
+    const liked = likedIdsFor(userIdFromToken(token));
+    return read<PublicIdea[]>(LS.pubI, [])
+      .sort((a, b) => b.likes - a.likes || b.publishedAt - a.publishedAt)
+      .map((i) => ({ ...i, likedByMe: liked.has(i.id), data: i.data ? normalizeFormData(i.data) : i.data }));
+  },
+  async getPublicIdea(id) {
+    await delay(80);
+    const found = read<PublicIdea[]>(LS.pubI, []).find((x) => x.id === id);
+    return found ? { ...found, data: found.data ? normalizeFormData(found.data) : undefined } : null;
+  },
+  async publishTemplate(token, t) {
+    const author = findLocalUser(userIdFromToken(token));
+    if (!author) throw new Error("You need to sign in first");
+    publishTemplateLocal(t, stripUser(author));
+  },
+  async unpublishTemplate(_token, clientId) {
+    write(LS.pubT, read<PublicTemplate[]>(LS.pubT, []).filter((x) => x.templateId !== clientId));
+  },
+  async publishIdea(token, s, tags) {
+    const author = findLocalUser(userIdFromToken(token));
+    if (!author) throw new Error("You need to sign in first");
+    publishIdeaLocal(s, stripUser(author), tags);
+  },
+  async unpublishIdea(_token, clientId) {
+    write(LS.pubI, read<PublicIdea[]>(LS.pubI, []).filter((x) => x.sessionId !== clientId));
+  },
+  async getMyLibrary(token) {
+    const userId = userIdFromToken(token);
+    if (!userId) return { templateClientIds: [], ideaClientIds: [] };
+    return {
+      templateClientIds: read<PublicTemplate[]>(LS.pubT, []).filter((x) => x.authorId === userId).map((x) => x.templateId),
+      ideaClientIds: read<PublicIdea[]>(LS.pubI, []).filter((x) => x.authorId === userId).map((x) => x.sessionId),
+    };
+  },
+  async like(token, kind, id) {
+    const userId = userIdFromToken(token);
+    if (!userId) throw new Error("You need to sign in first");
+    const key = kind === "template" ? LS.pubT : LS.pubI;
+    const list = read<any[]>(key, []);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx < 0) return { likes: 0, liked: false };
+    if (likedIdsFor(userId).has(id)) return { likes: list[idx].likes ?? 0, liked: true };
+    list[idx].likes = (list[idx].likes ?? 0) + 1;
+    write(key, list);
+    recordLike(userId, id);
+    return { likes: list[idx].likes, liked: true };
+  },
+  async useTemplate(_token, id) {
+    const list = read<PublicTemplate[]>(LS.pubT, []);
+    const idx = list.findIndex((x) => x.id === id);
+    if (idx >= 0) {
+      list[idx] = { ...list[idx], uses: (list[idx].uses ?? 0) + 1 };
+      write(LS.pubT, list);
+    }
+  },
+  async createShareLink(token, s) {
+    const author = findLocalUser(userIdFromToken(token));
+    const shareToken = uid();
+    const shares = read<Record<string, any>>(LS.shares, {});
+    shares[shareToken] = {
+      name: s.name,
+      data: normalizeFormData(s.data),
+      ownerName: author?.username ?? "someone",
+      sessionId: s.id,
+    };
+    write(LS.shares, shares);
+    return shareToken;
+  },
+  async resolveShare(token) {
+    await delay(120);
+    const shares = read<Record<string, any>>(LS.shares, {});
+    const item = shares[token];
+    if (!item) return null;
+    return {
+      name: String(item.name ?? "Untitled"),
+      data: normalizeFormData(item.data),
+      ownerName: String(item.ownerName ?? item.owner_name ?? "someone"),
+    };
+  },
+  async getUserProfile(username) {
+    await delay(120);
+    const users = read<StoredUser[]>(LS.users, []);
+    const u = users.find((x) => x.username.toLowerCase() === username.trim().toLowerCase());
+    if (!u) return null;
+    const user = stripUser(u);
+    return { ...user, socialLinks: user.socialLinks ?? [] };
+  },
+  async updateProfile(token, patch) {
+    await delay(150);
+    const userId = userIdFromToken(token);
+    const users = read<StoredUser[]>(LS.users, []);
+    const idx = users.findIndex((u) => u.id === userId);
+    if (idx < 0) throw new Error("User not found — please sign in again");
+    // undefined = leave unchanged; "" = clear the field.
+    if (patch.displayName !== undefined) users[idx].displayName = patch.displayName.trim() || undefined;
+    if (patch.avatarUrl !== undefined) users[idx].avatarUrl = patch.avatarUrl.trim() || undefined;
+    if (patch.websiteUrl !== undefined) users[idx].websiteUrl = patch.websiteUrl.trim() || undefined;
+    if (patch.socialLinks !== undefined) {
+      users[idx].socialLinks = patch.socialLinks.filter((s) => s.platform.trim() && s.url.trim());
+    }
+    write(LS.users, users);
+    return stripUser(users[idx]);
+  },
+  async sync(_token, _sessions, _templates) {
+    await delay(250); // demo mode: local data already lives in this browser
+  },
+  async getPublicSettings() {
+    return { registrationEnabled: true, botProtectionMode: "auto", turnstileSiteKey: "" };
+  },
+  async getMyContent(token) {
+    await delay(100);
+    const userId = userIdFromToken(token);
+    const sessions = read<Session[]>(LS.sessions, []);
+    const templates = read<PromptTemplate[]>(LS.customTemplates, []);
+    const pubT = read<PublicTemplate[]>(LS.pubT, []).filter((x) => x.authorId === userId);
+    const pubI = read<PublicIdea[]>(LS.pubI, []).filter((x) => x.authorId === userId);
+    const pubTByClient = new Map(pubT.map((x) => [x.templateId, x]));
+    const pubIByClient = new Map(pubI.map((x) => [x.sessionId, x]));
+    const templateRows = templates.map((t) => {
+      const pub = pubTByClient.get(t.id);
+      return {
+        id: pub?.id ?? t.id, clientId: t.id, name: t.name, projectType: t.projectType,
+        isPublic: Boolean(pub), likes: pub?.likes ?? 0, uses: pub?.uses ?? 0,
+        updatedAt: t.updatedAt ?? t.createdAt ?? 0,
+      };
+    });
+    const ideaRows = sessions.map((s) => {
+      const data = normalizeFormData(s.data);
+      const pub = pubIByClient.get(s.id);
+      return {
+        id: pub?.id ?? s.id, clientId: s.id, name: s.name,
+        projectName: data.vision.projectName || s.name,
+        projectType: data.vision.projectType, isPublic: Boolean(pub),
+        likes: pub?.likes ?? 0, updatedAt: s.updatedAt ?? 0,
+      };
+    });
+    return {
+      stats: {
+        templates: templateRows.length,
+        publicTemplates: templateRows.filter((x) => x.isPublic).length,
+        ideas: ideaRows.length,
+        publicIdeas: ideaRows.filter((x) => x.isPublic).length,
+        likesReceived: templateRows.reduce((a, x) => a + x.likes, 0) + ideaRows.reduce((a, x) => a + x.likes, 0),
+        usesReceived: templateRows.reduce((a, x) => a + x.uses, 0),
+      },
+      templates: templateRows,
+      ideas: ideaRows,
+    };
+  },
+  async deleteMyTemplate(_token, clientId) {
+    write(LS.customTemplates, read<PromptTemplate[]>(LS.customTemplates, []).filter((x) => x.id !== clientId));
+    await local.unpublishTemplate(_token, clientId);
+  },
+  async deleteMyIdea(_token, clientId) {
+    write(LS.sessions, read<Session[]>(LS.sessions, []).filter((x) => x.id !== clientId));
+    await local.unpublishIdea(_token, clientId);
+  },
+  async changePassword(token, currentPassword, newPassword) {
+    await delay(120);
+    const userId = userIdFromToken(token);
+    const users = read<StoredUser[]>(LS.users, []);
+    const idx = users.findIndex((u) => u.id === userId);
+    if (idx < 0) throw new Error("User not found — please sign in again");
+    if (users[idx].passwordHash !== demoHash(currentPassword)) throw new Error("Current password is incorrect");
+    users[idx].passwordHash = demoHash(newPassword);
+    write(LS.users, users);
+  },
+  async deleteAccount(token, password) {
+    await delay(120);
+    const userId = userIdFromToken(token);
+    const users = read<StoredUser[]>(LS.users, []);
+    const me = users.find((u) => u.id === userId);
+    if (!me) throw new Error("User not found — please sign in again");
+    if (me.passwordHash !== demoHash(password)) throw new Error("Password is incorrect");
+    write(LS.users, users.filter((u) => u.id !== userId));
+    write(LS.pubT, read<PublicTemplate[]>(LS.pubT, []).filter((x) => x.authorId !== userId));
+    write(LS.pubI, read<PublicIdea[]>(LS.pubI, []).filter((x) => x.authorId !== userId));
+    const shares = read<Record<string, any>>(LS.shares, {});
+    for (const k of Object.keys(shares)) {
+      if (shares[k]?.ownerUserId === userId) delete shares[k];
+    }
+    write(LS.shares, shares);
+  },
+  async getAdminOverview() { throw new Error("Admin panel requires the server backend (VITE_API_BASE)"); },
+  async listAdminUsers() { throw new Error("Admin panel requires the server backend (VITE_API_BASE)"); },
+  async listAdminContent() { throw new Error("Admin panel requires the server backend (VITE_API_BASE)"); },
+  async adminAction() { throw new Error("Admin panel requires the server backend (VITE_API_BASE)"); },
+  async getAdminSettings() { throw new Error("Admin panel requires the server backend (VITE_API_BASE)"); },
+};
+
+export const backend: BackendApi = IS_LOCAL_BACKEND ? local : remote;
+
+// Re-exported for convenience in components that only need the data type.
+export type { FormData };

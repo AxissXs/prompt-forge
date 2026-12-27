@@ -1,6 +1,9 @@
 -- ===========================================================================
--- PromptForge — NeonDB (Postgres) schema
+-- PromptForge v2 — NeonDB (Postgres) schema
 -- Run against your Neon database:  psql "$DATABASE_URL" -f db/schema.sql
+-- (or paste into the Neon SQL editor). Safe to re-run: idempotent.
+-- Upgrading an existing v1 database? Use db/migrate-v2.sql, then
+-- db/migrate-v3.sql (roles, bans, app settings).
 -- ===========================================================================
 
 create extension if not exists "pgcrypto";        -- gen_random_uuid()
@@ -10,17 +13,22 @@ create table if not exists users (
   id            uuid primary key default gen_random_uuid(),
   email         text unique not null,
   username      text unique not null,
-  password_hash text not null,                      -- bcrypt/scrypt hash
+  password_hash text not null,                      -- v1$<iter>$<salt>$<hash> (PBKDF2-SHA256)
   display_name  text,
   avatar_url    text,
   website_url   text,
   social_links  jsonb default '[]'::jsonb,
+  role          text not null default 'user' check (role in ('user', 'admin')),
+  banned_at     timestamptz,                       -- non-null = account suspended
   created_at    timestamptz not null default now()
 );
+-- case-insensitive uniqueness for login / profile lookup
+create unique index if not exists users_email_lower_idx    on users (lower(email));
+create unique index if not exists users_username_lower_idx on users (lower(username));
 
--- ── Auth sessions (opaque bearer tokens) ────────────────────────────────────
+-- ── Auth sessions (opaque bearer tokens, stored SHA-256 hashed) ───────────
 create table if not exists auth_sessions (
-  token       text primary key,                     -- random 256-bit token
+  token_hash text primary key,                      -- sha256(token) hex
   user_id     uuid not null references users(id) on delete cascade,
   created_at  timestamptz not null default now(),
   expires_at  timestamptz not null default now() + interval '30 days'
@@ -28,22 +36,35 @@ create table if not exists auth_sessions (
 create index if not exists idx_auth_sessions_user on auth_sessions(user_id);
 
 -- ── Ideas (sessions) ────────────────────────────────────────────────────────
+-- client_id is the browser-generated id of the author's local session; the
+-- pair (user_id, client_id) is the stable identity used for publish/sync
+-- upserts. project_name/one_liner/project_type/tags are denormalized from
+-- the data snapshot for cheap Explore listings.
 create table if not exists ideas (
   id           uuid primary key default gen_random_uuid(),
   user_id      uuid not null references users(id) on delete cascade,
+  client_id    text,
   name         text not null,
   data         jsonb not null,                       -- full FormData snapshot
+  project_name text not null default '',
+  one_liner    text not null default '',
+  project_type text not null default 'webapp',
+  tags         jsonb not null default '[]'::jsonb,
   is_public    boolean not null default false,
+  likes        integer not null default 0,
   updated_at   timestamptz not null default now(),
   created_at   timestamptz not null default now()
 );
-create index if not exists idx_ideas_user on ideas(user_id);
+create unique index if not exists idx_ideas_user_client
+  on ideas (user_id, client_id) where client_id is not null;
+create index if not exists idx_ideas_user   on ideas(user_id);
 create index if not exists idx_ideas_public on ideas(is_public) where is_public;
 
 -- ── Templates ───────────────────────────────────────────────────────────────
 create table if not exists templates (
   id           uuid primary key default gen_random_uuid(),
   user_id      uuid not null references users(id) on delete cascade,
+  client_id    text,
   name         text not null,
   content      text not null,
   project_type text not null,
@@ -53,7 +74,9 @@ create table if not exists templates (
   updated_at   timestamptz not null default now(),
   created_at   timestamptz not null default now()
 );
-create index if not exists idx_templates_user on templates(user_id);
+create unique index if not exists idx_templates_user_client
+  on templates (user_id, client_id) where client_id is not null;
+create index if not exists idx_templates_user   on templates(user_id);
 create index if not exists idx_templates_public on templates(is_public) where is_public;
 
 -- ── Private share links for ideas ───────────────────────────────────────────
@@ -72,3 +95,24 @@ create table if not exists likes (
   created_at timestamptz not null default now(),
   primary key (user_id, item_kind, item_id)
 );
+
+-- ── Login throttling (failed attempts per email+ip, last 15 minutes) ───────
+create table if not exists login_attempts (
+  email      text not null,
+  ip         text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_login_attempts_lookup
+  on login_attempts (email, ip, created_at desc);
+
+-- ── App settings (admin-editable runtime config; secrets stay in env) ──────
+create table if not exists app_settings (
+  key        text primary key,                     -- registration_enabled | bot_protection_mode | turnstile_site_key
+  value      text not null,
+  updated_at timestamptz not null default now()
+);
+insert into app_settings (key, value) values
+  ('registration_enabled', 'true'),
+  ('bot_protection_mode',  'auto'),
+  ('turnstile_site_key',   '')
+on conflict (key) do nothing;

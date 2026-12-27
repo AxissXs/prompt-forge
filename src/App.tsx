@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { FormData, ProjectType, Session, PromptTemplate } from "./types";
-import { defaultFormData } from "./constants/defaults";
 import { DEFAULT_TEMPLATES } from "./constants/templates";
 import { uid } from "./utils/uid";
 import { classNames } from "./utils/classNames";
@@ -25,12 +24,14 @@ import { ShareDialog } from "./components/ShareDialog";
 import { SharedView } from "./components/SharedView";
 import { ProfileEditor } from "./components/ProfileEditor";
 import { ProfilePage } from "./components/ProfilePage";
+import { Dashboard } from "./components/Dashboard";
+import { AdminPage } from "./components/admin/AdminPage";
 import { useAuth } from "./context/AuthContext";
-import {
-  localPublishIdea,
-  localUnpublishIdea,
-  localIsIdeaPublic,
-} from "./services/backend";
+import { backend } from "./services/backend";
+import { freshFormData, normalizeFormData } from "./utils/normalize";
+import { copyText } from "./utils/clipboard";
+import { downloadText } from "./utils/download";
+import { safeAvatarUrl } from "./utils/urls";
 import type { PublicTemplate, PublicIdea } from "./types";
 
 /* ===========================
@@ -47,7 +48,7 @@ function builtInTemplates(): PromptTemplate[] {
   }));
 }
 
-type View = "builder" | "studio" | "explore";
+type View = "builder" | "studio" | "explore" | "dashboard" | "admin";
 
 export default function App() {
   const { user, token, logout } = useAuth();
@@ -65,8 +66,50 @@ export default function App() {
     "promptforge_active_v3",
     "",
   );
-  const [form, setForm] = useState<FormData>(defaultFormData);
+  const [form, setForm] = useState<FormData>(() => freshFormData());
   const [stepIdx, setStepIdx] = useState(0);
+  const [importError, setImportError] = useState("");
+  const importRef = useRef<HTMLInputElement>(null);
+
+  // Latest-value refs so session switches / tab close can flush the
+  // debounced autosave synchronously instead of losing the last edit.
+  const formRef = useRef(form);
+  const activeRef = useRef(activeId);
+  const sessionsRef = useRef(sessions);
+  useEffect(() => {
+    formRef.current = form;
+    activeRef.current = activeId;
+    sessionsRef.current = sessions;
+  });
+
+  const flushSave = () => {
+    const f = formRef.current;
+    const id = activeRef.current;
+    if (!id) return;
+    setSessions((prev) =>
+      prev.map((s) =>
+        s.id === id
+          ? { ...s, updatedAt: Date.now(), data: f, name: f.vision.projectName || s.name || "Untitled" }
+          : s,
+      ),
+    );
+  };
+
+  useEffect(() => {
+    const onUnload = () => {
+      try {
+        const f = formRef.current;
+        const cur = sessionsRef.current.map((s) =>
+          s.id === activeRef.current
+            ? { ...s, updatedAt: Date.now(), data: f, name: f.vision.projectName || s.name || "Untitled" }
+            : s,
+        );
+        localStorage.setItem("promptforge_sessions_v3", JSON.stringify(cur));
+      } catch { /* ignore */ }
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, []);
 
   // Custom templates (stored in LS), merged with built-ins on read
   const [customTemplates, setCustomTemplates] = useLocalStorage<
@@ -86,7 +129,6 @@ export default function App() {
 
   // The Idea Builder picks a template to generate the prompt
   const [genTemplateId, setGenTemplateId] = useState<string>("builtin-webapp");
-  const [generatedPrompt, setGeneratedPrompt] = useState("");
   const [showSessions, setShowSessions] = useState(true);
   const [copied, setCopied] = useState(false);
 
@@ -97,18 +139,21 @@ export default function App() {
         id: uid(),
         name: "Untitled 1",
         updatedAt: Date.now(),
-        data: defaultFormData,
+        data: freshFormData(),
       };
       setSessions([s]);
       setActiveId(s.id);
       setForm(s.data);
     } else {
-      const active = sessions.find((s) => s.id === activeId);
+      // Repair sessions stored by older versions before they reach the UI.
+      const repaired = sessions.map((s) => ({ ...s, data: normalizeFormData(s.data) }));
+      setSessions(repaired);
+      const active = repaired.find((s) => s.id === activeId);
       if (active) {
         setForm(active.data);
-      } else if (sessions[0]) {
-        setActiveId(sessions[0].id);
-        setForm(sessions[0].data);
+      } else if (repaired[0]) {
+        setActiveId(repaired[0].id);
+        setForm(repaired[0].data);
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,54 +235,82 @@ export default function App() {
 
   // ─── session actions ───
   const newSession = () => {
-    const data = JSON.parse(JSON.stringify(defaultFormData));
+    flushSave();
+    const data = freshFormData();
     const s: Session = {
       id: uid(),
-      name: "Untitled " + (sessions.length + 1),
+      name: "Untitled " + (sessionsRef.current.length + 1),
       updatedAt: Date.now(),
       data,
     };
-    setSessions([s, ...sessions]);
+    setSessions((prev) => [s, ...prev]);
     setActiveId(s.id);
     setForm(data);
     setStepIdx(0);
     setView("builder");
   };
+
+  // Dashboard helpers: open a locally-held idea in the builder, jump to the
+  // studio for editing, and drop locally-held copies after server deletes.
+  const openIdeaByClientId = (clientId: string) => {
+    if (sessions.some((s) => s.id === clientId)) {
+      setActiveId(clientId);
+      setView("builder");
+    }
+  };
+  const handleLocalDeleted = (kind: "idea" | "template", clientId: string) => {
+    if (kind === "template") {
+      setCustomTemplates((prev) => prev.filter((tpl) => tpl.id !== clientId));
+      return;
+    }
+    const remaining = sessions.filter((s) => s.id !== clientId);
+    if (remaining.length === 0) {
+      newSession();
+      return;
+    }
+    setSessions(remaining);
+    if (activeId === clientId) setActiveId(remaining[0].id);
+  };
   const duplicateSession = () => {
-    if (!activeId) return;
-    const cur = sessions.find((s) => s.id === activeId);
-    if (!cur) return;
+    if (!activeRef.current) return;
+    const cur = sessionsRef.current.find((s) => s.id === activeRef.current);
+    const data = normalizeFormData(JSON.parse(JSON.stringify(formRef.current)));
     const s: Session = {
       id: uid(),
-      name: cur.name + " copy",
+      name: (data.vision.projectName || cur?.name || "Untitled") + " copy",
       updatedAt: Date.now(),
-      data: JSON.parse(JSON.stringify(cur.data)),
+      data,
     };
-    setSessions([s, ...sessions]);
+    flushSave();
+    setSessions((prev) => [s, ...prev]);
     setActiveId(s.id);
     setForm(s.data);
   };
   const deleteSession = (id: string) => {
-    const next = sessions.filter((s) => s.id !== id);
+    // best-effort: don't leave a public orphan behind on the server
+    if (token) void backend.unpublishIdea(token, id).catch(() => {});
+    const next = sessionsRef.current.filter((s) => s.id !== id);
     setSessions(next);
-    if (activeId === id) {
+    if (activeRef.current === id) {
       if (next[0]) {
         setActiveId(next[0].id);
         setForm(next[0].data);
       } else {
         setActiveId("");
-        setForm(defaultFormData);
+        setForm(freshFormData());
       }
     }
   };
 
   // ─── social: import from explore / shared ───
-  const cloneIdea = (name: string, data: FormData) => {
+  const cloneIdea = (name: string, rawData: FormData) => {
+    flushSave();
+    const data = normalizeFormData(JSON.parse(JSON.stringify(rawData ?? {})));
     const s: Session = {
       id: uid(),
       name: name + " (clone)",
       updatedAt: Date.now(),
-      data: JSON.parse(JSON.stringify(data)),
+      data,
     };
     setSessions((prev) => [s, ...prev]);
     setActiveId(s.id);
@@ -247,6 +320,7 @@ export default function App() {
     setSharedToken(null);
   };
   const usePublicTemplate = (t: PublicTemplate) => {
+    void backend.useTemplate(token, t.id);
     const tpl: PromptTemplate = {
       id: uid(),
       name: t.name + " (imported)",
@@ -258,26 +332,75 @@ export default function App() {
     setCustomTemplates((prev) => [tpl, ...prev]);
     setView("studio");
   };
-  const usePublicIdea = (i: PublicIdea) =>
-    cloneIdea(i.projectName || i.name, i.data);
+  const usePublicIdea = async (i: PublicIdea) => {
+    const full = i.data ? i : await backend.getPublicIdea(i.id);
+    if (!full?.data) throw new Error("This idea could not be loaded");
+    cloneIdea(full.projectName || full.name, full.data);
+  };
   const viewProfile = (username: string) => setProfileUsername(username);
 
   // ─── idea public toggle (builder quick action) ───
   const activeSession = sessions.find((s) => s.id === activeId) || null;
-  const [ideaPubVersion, setIdeaPubVersion] = useState(0);
-  const isActiveIdeaPublic = useMemo(
-    () => (activeSession ? localIsIdeaPublic(activeSession.id) : false),
-    [activeSession, ideaPubVersion, sessions],
-  );
-  const toggleIdeaPublic = () => {
-    if (!user) {
+  const [ideaPublic, setIdeaPublic] = useState(false);
+  const [pubBusy, setPubBusy] = useState(false);
+  const [pubError, setPubError] = useState("");
+
+  useEffect(() => {
+    if (!user || !token || !activeId) {
+      setIdeaPublic(false);
+      return;
+    }
+    let cancelled = false;
+    backend.getMyLibrary(token)
+      .then((lib) => { if (!cancelled) setIdeaPublic(lib.ideaClientIds.includes(activeId)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [user, token, activeId]);
+
+  const toggleIdeaPublic = async () => {
+    if (!user || !token) {
       setAuthOpen(true);
       return;
     }
     if (!activeSession) return;
-    if (isActiveIdeaPublic) localUnpublishIdea(activeSession.id);
-    else localPublishIdea(activeSession, user, form.vision.platformTarget);
-    setIdeaPubVersion((v) => v + 1);
+    setPubBusy(true);
+    setPubError("");
+    try {
+      if (ideaPublic) {
+        await backend.unpublishIdea(token, activeSession.id);
+        setIdeaPublic(false);
+      } else {
+        await backend.publishIdea(token, { ...activeSession, data: form }, form.vision.platformTarget);
+        setIdeaPublic(true);
+      }
+    } catch (e: any) {
+      setPubError(e?.message || "Something went wrong");
+    } finally {
+      setPubBusy(false);
+    }
+  };
+
+  // ─── import a previously exported spec JSON ───
+  const importSpec = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text());
+      const data = normalizeFormData(parsed?.data ?? parsed);
+      const s: Session = {
+        id: uid(),
+        name: data.vision.projectName || parsed?.name || "Imported idea",
+        updatedAt: Date.now(),
+        data,
+      };
+      flushSave();
+      setSessions((prev) => [s, ...prev]);
+      setActiveId(s.id);
+      setForm(data);
+      setStepIdx(0);
+      setView("builder");
+      setImportError("");
+    } catch {
+      setImportError("Could not import that file — expected PromptForge spec JSON.");
+    }
   };
 
   // ─── hash routing for shared links (#/shared/<token>) ───
@@ -309,29 +432,18 @@ export default function App() {
     return buildPrompt(form, tplMap);
   };
 
-  // auto-generate when reaching the generate step
-  useEffect(() => {
-    if (stepIdx === 9) {
-      setGeneratedPrompt(renderPrompt());
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stepIdx, genTemplateId, form]);
+  // Always-current rendered prompt (the Live Brief copy button and the
+  // Generate step share this; previously it was "" until step 10 was visited).
+  const livePrompt = useMemo(() => renderPrompt(), [form, chosenTemplate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCopy = async (text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    if (await copyText(text)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }
   };
 
-  const download = (text: string, filename: string) => {
-    const blob = new Blob([text], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const download = (text: string, filename: string) => downloadText(filename, text);
 
   // ─── step renderer ───
   const renderStep = () => {
@@ -445,19 +557,19 @@ export default function App() {
         <div className="text-[11px] mono text-[#98b3de] tracking-wider mb-2 flex items-center justify-between">
           <span>RENDERED PROMPT</span>
           <span className="text-[#6f88b5]">
-            {(generatedPrompt.length / 1000).toFixed(1)}k chars
+            {(livePrompt.length / 1000).toFixed(1)}k chars
           </span>
         </div>
         <textarea
           readOnly
-          value={generatedPrompt}
+          value={livePrompt}
           className="w-full h-[340px] rounded-[16px] bg-[#0a101c]/70 border border-[#ffffff18] p-4 text-[12.5px] leading-relaxed text-[#e3f1ff] mono scroll-fancy outline-none"
         />
 
         {/* Actions */}
         <div className="flex gap-2 mt-3 flex-wrap">
           <button
-            onClick={() => handleCopy(generatedPrompt)}
+            onClick={() => handleCopy(livePrompt)}
             className={classNames(
               "px-5 py-[10px] rounded-full font-[600] text-[13px] transition",
               copied
@@ -470,7 +582,7 @@ export default function App() {
           <button
             onClick={() =>
               download(
-                generatedPrompt,
+                livePrompt,
                 `${form.vision.projectName || "prompt"}.txt`,
               )
             }
@@ -492,7 +604,7 @@ export default function App() {
           <div className="flex-1" />
           <button
             onClick={() => {
-              if (user) setShareSession(activeSession);
+              if (user) setShareSession(activeSession ? { ...activeSession, data: form } : null);
               else setAuthOpen(true);
             }}
             className="px-4 py-[10px] rounded-full glass-soft text-[13px] text-[#a5d4ff] hover:bg-white/[.06]"
@@ -501,16 +613,21 @@ export default function App() {
           </button>
           <button
             onClick={toggleIdeaPublic}
+            disabled={pubBusy}
             className={classNames(
-              "px-4 py-[10px] rounded-full text-[13px] font-[600] transition border",
-              isActiveIdeaPublic
+              "px-4 py-[10px] rounded-full text-[13px] font-[600] transition border disabled:opacity-50",
+              ideaPublic
                 ? "bg-[#80ffd0]/15 text-[#80ffd0] border-[#80ffd0]/30"
                 : "glass-soft text-[#ffd8f7] border-transparent hover:bg-white/[.06]",
             )}
           >
-            {isActiveIdeaPublic ? "🌍 Public on Explore" : "Make idea public"}
+            {ideaPublic ? "🌍 Public on Explore" : "Make idea public"}
           </button>
         </div>
+
+        {pubError && (
+          <div className="mt-3 text-[12.5px] text-[#ff9ba0] bg-red-500/10 rounded-[10px] px-3 py-2">{pubError}</div>
+        )}
 
         <div className="mt-4 text-[12px] text-[#8fa7cf] leading-relaxed">
           Tip: Create custom templates in the <strong>Prompt Studio</strong>{" "}
@@ -582,7 +699,7 @@ export default function App() {
             </div>
             <div>
               <div className="text-[11px] tracking-widest text-[#90a8d7] mono">
-                PROMPTFORGE OS • v3.1
+                PROMPTFORGE OS • v2.0
               </div>
               <div className="text-[26px] md:text-[30px] font-[650] leading-tight tracking-[-0.015em] glow-text">
                 Idea → Agent Prompt
@@ -628,6 +745,32 @@ export default function App() {
                 Explore{" "}
                 {!user && <span className="text-[10px] opacity-60">🔒</span>}
               </button>
+              {user && (
+                <button
+                  onClick={() => setView("dashboard")}
+                  className={classNames(
+                    "px-4 py-[8px] rounded-full text-[13px] font-[600] transition",
+                    view === "dashboard"
+                      ? "bg-[#dff3ff] text-[#0d2436] shadow-[0_0_18px_rgba(140,205,255,.22)]"
+                      : "text-[#c5d8f5]",
+                  )}
+                >
+                  Dashboard
+                </button>
+              )}
+              {user?.role === "admin" && (
+                <button
+                  onClick={() => setView("admin")}
+                  className={classNames(
+                    "px-4 py-[8px] rounded-full text-[13px] font-[600] transition",
+                    view === "admin"
+                      ? "bg-[#dff3ff] text-[#0d2436] shadow-[0_0_18px_rgba(140,205,255,.22)]"
+                      : "text-[#c5d8f5]",
+                  )}
+                >
+                  🛡️ Admin
+                </button>
+              )}
             </div>
             {view === "builder" && (
               <>
@@ -645,7 +788,7 @@ export default function App() {
                 </button>
                 <button
                   onClick={() => {
-                    if (user) setShareSession(activeSession);
+                    if (user) setShareSession(activeSession ? { ...activeSession, data: form } : null);
                     else setAuthOpen(true);
                   }}
                   className="px-4 py-[10px] rounded-full glass-soft text-[13px] hover:bg-white/[.055] transition"
@@ -666,9 +809,9 @@ export default function App() {
                   onClick={() => setProfileEditorOpen(true)}
                   className="group relative"
                 >
-                  {user.avatarUrl ? (
+                  {safeAvatarUrl(user.avatarUrl) ? (
                     <img
-                      src={user.avatarUrl}
+                      src={safeAvatarUrl(user.avatarUrl)}
                       alt=""
                       className="w-9 h-9 rounded-full object-cover border border-white/[.15]"
                       onError={(e) => {
@@ -731,14 +874,39 @@ export default function App() {
                         exit={{ opacity: 0, y: -6 }}
                       >
                         <GlassPanel className="p-4">
-                          <div className="text-[11px] tracking-wider text-[#9db2df] mono mb-3">
-                            SESSIONS
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="text-[11px] tracking-wider text-[#9db2df] mono">
+                              SESSIONS
+                            </div>
+                            <button
+                              onClick={() => importRef.current?.click()}
+                              className="text-[11px] px-2 py-[4px] rounded-full glass-soft hover:bg-white/[.06] transition"
+                              title="Import a PromptForge spec JSON file"
+                            >
+                              Import JSON
+                            </button>
                           </div>
+                          <input
+                            ref={importRef}
+                            type="file"
+                            accept="application/json,.json"
+                            className="hidden"
+                            aria-label="Import spec JSON file"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void importSpec(f);
+                              e.target.value = "";
+                            }}
+                          />
+                          {importError && (
+                            <div className="text-[11.5px] text-[#ff9ba0] bg-red-500/10 rounded-[8px] px-2 py-[6px] mb-2">{importError}</div>
+                          )}
                           <div className="space-y-2 max-h-[260px] overflow-auto pr-1 scroll-fancy">
                             {sessions.map((s) => (
                               <button
                                 key={s.id}
                                 onClick={() => {
+                                  if (s.id !== activeId) flushSave();
                                   setActiveId(s.id);
                                   setForm(s.data);
                                 }}
@@ -757,7 +925,9 @@ export default function App() {
                                     {TYPE_LABELS[s.data.vision.projectType] ||
                                       s.data.vision.projectType}
                                   </span>
-                                  <span
+                                  <button
+                                    type="button"
+                                    aria-label={`Delete session ${s.name}`}
                                     className="opacity-0 group-hover:opacity-100 transition text-[#ffb8ba] hover:text-[#ff6b6b]"
                                     onClick={(e) => {
                                       e.stopPropagation();
@@ -765,7 +935,7 @@ export default function App() {
                                     }}
                                   >
                                     delete
-                                  </span>
+                                  </button>
                                 </div>
                               </button>
                             ))}
@@ -901,8 +1071,8 @@ export default function App() {
                 <div className="col-span-12 lg:col-span-3">
                   <LiveBrief
                     form={form}
-                    promptLen={generatedPrompt.length}
-                    onCopy={() => handleCopy(generatedPrompt)}
+                    promptLen={livePrompt.length}
+                    onCopy={() => handleCopy(livePrompt)}
                   />
                 </div>
               </div>
@@ -920,6 +1090,32 @@ export default function App() {
                 setTemplates={setCustomTemplates}
                 onRequireAuth={() => setAuthOpen(true)}
               />
+            </motion.div>
+          ) : view === "dashboard" ? (
+            <motion.div
+              key="dashboard"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.25 }}
+            >
+              <Dashboard
+                localSessions={sessions}
+                localTemplates={customTemplates}
+                onOpenIdea={openIdeaByClientId}
+                onEditTemplate={() => setView("studio")}
+                onLocalDeleted={handleLocalDeleted}
+              />
+            </motion.div>
+          ) : view === "admin" ? (
+            <motion.div
+              key="admin"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.25 }}
+            >
+              <AdminPage />
             </motion.div>
           ) : (
             <motion.div
@@ -949,7 +1145,6 @@ export default function App() {
         open={!!shareSession}
         onClose={() => setShareSession(null)}
         session={shareSession}
-        user={user!}
         token={token!}
       />
       <ProfileEditor

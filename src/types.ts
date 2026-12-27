@@ -176,6 +176,7 @@ export type User = {
   id: string;
   email: string;
   username: string;
+  role: "user" | "admin";
   displayName?: string;
   avatarUrl?: string;
   websiteUrl?: string;
@@ -188,9 +189,65 @@ export type AuthSession = {
   user: User;
 };
 
+/* ─── Runtime settings (public subset served by GET /api/settings) ─── */
+export type BotProtectionMode = "auto" | "turnstile" | "recaptcha" | "disabled";
+export type PublicSettings = {
+  registrationEnabled: boolean;
+  botProtectionMode: BotProtectionMode;
+  turnstileSiteKey: string;
+};
+
+/* ─── Dashboard (GET /api/me) ─── */
+export type MyTemplateRow = {
+  id: string; clientId: string; name: string; projectType: ProjectType;
+  isPublic: boolean; likes: number; uses: number; updatedAt: number;
+};
+export type MyIdeaRow = {
+  id: string; clientId: string; name: string; projectName: string;
+  projectType: ProjectType; isPublic: boolean; likes: number; updatedAt: number;
+};
+export type MyContent = {
+  stats: {
+    templates: number; publicTemplates: number; ideas: number; publicIdeas: number;
+    likesReceived: number; usesReceived: number;
+  };
+  templates: MyTemplateRow[];
+  ideas: MyIdeaRow[];
+};
+
+/* ─── Admin ─── */
+export type AdminOverview = {
+  users: { total: number; admins: number; banned: number; new7d: number; new30d: number };
+  templates: { total: number; public: number; likes: number; uses: number };
+  ideas: { total: number; public: number; likes: number };
+  shares: number;
+  activeSessions: number;
+  dailySignups: { date: string; count: number }[];
+  topTemplates: { id: string; name: string; projectType: ProjectType; likes: number; uses: number; author: string }[];
+  topIdeas: { id: string; name: string; projectType: ProjectType; likes: number; author: string }[];
+};
+export type AdminUserRow = {
+  id: string; email: string; username: string; role: "user" | "admin";
+  banned: boolean; createdAt: number;
+  templatesCount: number; ideasCount: number; likesReceived: number;
+};
+export type AdminContentRow = {
+  id: string; name: string; projectType: ProjectType; isPublic: boolean;
+  likes: number; uses: number; author: string; updatedAt: number;
+};
+export type AdminSettingsView = {
+  settings: PublicSettings;
+  env: {
+    turnstileSecretConfigured: boolean;
+    recaptchaSecretConfigured: boolean;
+    adminEmailsConfigured: boolean;
+    allowedOrigin: string;
+  };
+};
+
 export type PublicTemplate = {
-  id: string;            // public listing id
-  templateId: string;    // source template id
+  id: string;            // public listing id (server uuid / local id)
+  templateId: string;    // source template id (client id of the author)
   name: string;
   content: string;
   projectType: ProjectType;
@@ -199,21 +256,24 @@ export type PublicTemplate = {
   publishedAt: number;
   likes: number;
   uses: number;
+  likedByMe?: boolean;
 };
 
 export type PublicIdea = {
-  id: string;            // public listing id
-  sessionId: string;     // source session id
+  id: string;            // public listing id (server uuid / local id)
+  sessionId: string;     // source session id (client id of the author)
   name: string;
   projectName: string;
   oneLiner: string;
   projectType: ProjectType;
   tags: string[];
-  data: FormData;        // full snapshot
+  /** Full snapshot. Only present on single-item fetches (list payloads omit it). */
+  data?: FormData;
   authorId: string;
   authorName: string;
   publishedAt: number;
   likes: number;
+  likedByMe?: boolean;
 };
 
 export type ShareLink = {
@@ -225,4 +285,28 @@ export type ShareLink = {
   ownerId: string;
   ownerName: string;
   createdAt: number;
+};
+
+/** Resolved payload behind a private share link. */
+export type SharedIdea = {
+  name: string;
+  data: FormData;
+  ownerName: string;
+};
+
+/** Public profile of any user, as returned by GET /api/profile. */
+export type PublicProfile = {
+  id: string;
+  username: string;
+  displayName?: string;
+  avatarUrl?: string;
+  websiteUrl?: string;
+  socialLinks?: SocialLink[];
+  createdAt: number;
+};
+
+/** Which of the signed-in user's own items are currently public (client ids). */
+export type MyLibrary = {
+  templateClientIds: string[];
+  ideaClientIds: string[];
 };

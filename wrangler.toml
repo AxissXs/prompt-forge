@@ -1,0 +1,43 @@
+# PromptForge — Cloudflare Worker (API + Static Assets in one deployment)
+# Docs: https://developers.cloudflare.com/workers/wrangler/configuration/
+name = "prompt-forge"
+main = "worker/index.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Static Vite build served by Workers Static Assets.
+# public/_headers (copied into dist/) provides security headers/CSP.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+# API requests always reach the Worker; everything else is served as a
+# static file directly from Cloudflare's edge cache.
+run_worker_first = ["/api/*"]
+
+[observability]
+enabled = true
+
+# ── Runtime vars (siblings of secrets — change to your production origin) ──
+[vars]
+# CORS allow-list for /api. Use "*" for same-origin-only deploys (typical:
+# the Worker serves the frontend, so browsers never need CORS), or set it
+# to your custom domain if the API is called cross-origin.
+ALLOWED_ORIGIN = "*"
+
+# ── Scheduled cleanup (hourly): deletes expired sessions/login attempts ───
+[triggers]
+crons = ["0 * * * *"]
+
+# ── Secrets (never commit values — set with `wrangler secret put`) ────────
+#   DATABASE_URL          Neon Postgres connection string
+#   TURNSTILE_SECRET_KEY  Cloudflare Turnstile secret (preferred bot
+#                         protection; when unset, reCAPTCHA is used, and
+#                         when neither is set verification is disabled —
+#                         check /api/health)
+#   RECAPTCHA_SECRET_KEY  Google reCAPTCHA v3 secret (fallback, optional)
+#   ADMIN_EMAILS          comma-separated emails granted admin on sign-in
+#                         (bootstrap path; or promote via SQL — see DEPLOYMENT.md)
+#
+# Custom domain (optional): add a route below or via the dashboard, e.g.
+# routes = [{ pattern = "promptforge.example.com", custom_domain = true }]

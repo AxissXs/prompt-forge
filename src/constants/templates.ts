@@ -10,6 +10,7 @@ MISSION
 AUDIENCE
 Primary: {{primaryAudience}}
 Secondary: {{secondaryAudience}}
+Languages: {{languages}}
 
 BRAND & UX
 Visual direction: {{visualStyle}}
@@ -17,11 +18,10 @@ Tone: {{brandTone}}
 Theme mode: {{themeMode}}. Colors – primary {{colorPrimary}}, accent {{colorAccent}}, neutral {{colorNeutral}}.
 Typography: {{typographyVibe}}
 Motion: {{motionPersonality}}
+Inspiration: {{inspirationUrls}}
+Logo/mark direction: {{logoDirection}}
 
 STRATEGY SNAPSHOT
-Problem: {{problem}}
-Solution: {{solution}}
-Goal: {{goal}}
 {{strategyBlock}}
 
 CORE FEATURES
@@ -62,14 +62,16 @@ BUSINESS
 Monetization: {{monetization}}
 Pricing: {{pricingTiers}}
 KPIs: {{kpis}}
+Traction hypothesis: {{tractionHypothesis}}
 
 DELIVERABLES
 - Production-ready {{projectType}} in TypeScript
 - Componentized UI, NO 1000-line files
 - Tailwind + shadcn style system, dark+light if theme=both
 - Auth, billing, analytics wired
-- Accessibility WCAG {{accessibilityLevel}}
+- Accessibility: {{accessibilityLevel}}
 - Performance: {{performanceBudget}}
+- Internationalization (i18n): {{i18n}}
 - Tests: {{testingStrategy}}
 - Docs: {{docs}}
 Repo: {{repoStructure}}
@@ -101,11 +103,13 @@ CUSTOMERS
 {{primaryAudience}} // {{personasSummary}}
 Markets: {{geo}} / {{ageRange}} – {{techSavviness}} savvy
 Accessibility: {{accessibilityNeeds}}
+Languages: {{languages}}
 
 BRAND SYSTEM
 {{visualStyle}} // {{brandTone}} // {{motionPersonality}}
 Palette {{colorPrimary}} / {{colorAccent}} / {{colorNeutral}}
 Type {{typographyVibe}} — theme {{themeMode}}
+Inspiration: {{inspirationUrls}} · Logo/mark: {{logoDirection}}
 
 FEATURE MATRIX
 {{featuresList}}
@@ -139,12 +143,13 @@ GTM: {{gtmChannels}}
 KPIs: {{kpis}}
 Competitors: {{competitors}}
 Edge: {{differentiator}}
+Traction hypothesis: {{tractionHypothesis}}
 
 DELIVERY CONTRACT
 Repo {{repoStructure}}
 QA bars: {{qualityBars}}
 {{testingStrategy}}
-A11y {{accessibilityLevel}} / Perf {{performanceBudget}} / SEO {{seoNeeds}} / PWA {{pwa}}
+A11y {{accessibilityLevel}} / Perf {{performanceBudget}} / SEO {{seoNeeds}} / PWA {{pwa}} / i18n {{i18n}}
 Observability: {{observability}}
 Documentation: {{docs}}
 
@@ -153,7 +158,7 @@ ENGINEERING PRINCIPLES: {{codingAgent}}
 {{fileOrganization}}
 
 INSTRUCTIONS
-Generate a complete, modular Next.js 14 SaaS with app router, server actions, auth, Stripe, PostHog, AI nudge endpoints, Prisma schema, and all docs listed. Split components. Use server components where possible. No mega files.
+Generate a complete, modular Next.js SaaS (latest stable, app router) with server actions, auth, Stripe, PostHog, AI nudge endpoints, Prisma schema, and all docs listed. Split components. Use server components where possible. No mega files.
 {{extraInstructions}}
 `,
 
@@ -164,10 +169,11 @@ Problem → {{problem}}
 Solution → {{solution}}
 Outcome → {{goal}}
 
-Who: {{primaryAudience}}
+Who: {{primaryAudience}} · Languages: {{languages}}
 Personas: {{personasSummary}}
 
 Brand: {{visualStyle}} / {{brandTone}} / {{motionPersonality}}
+Inspiration: {{inspirationUrls}} · Logo/mark: {{logoDirection}}
 Colors {{colorPrimary}}, {{colorAccent}}
 Theme {{themeMode}}
 
@@ -176,7 +182,7 @@ Features:
 Flows: {{userFlows}}
 
 Tech (mobile-first):
-React Native + Expo, TypeScript strict
+Frontend: {{frontend}} (default: React Native + Expo, TypeScript strict)
 UI: {{styling}} equivalent (NativeWind / tamagui)
 Animation: react-native-reanimated
 Icons: {{icons}}
@@ -184,14 +190,14 @@ State: {{state}}
 Backend: {{backend}} / DB {{database}} / Auth {{auth}}
 Push: Expo notifications / Realtime {{realtime}}
 Analytics {{analytics}}
-Deploy: EAS Build + OTA
+Deploy: {{deployTarget}} (default: EAS Build + OTA)
 
 Data: {{dataModels}}
 Offline-first: {{offlineSupport}}, sync queue, secure storage
 Compliance {{compliance}}
 
 Business: {{monetization}} / {{pricingTiers}}
-KPIs {{kpis}}
+KPIs {{kpis}} · Traction: {{tractionHypothesis}}
 
 Docs: {{docs}}
 Quality: {{qualityBars}} / {{accessibilityLevel}}
@@ -247,7 +253,7 @@ Features:
 Flows: {{userFlows}}
 
 Stack:
-WXT + React + TypeScript
+Framework: {{frontend}} (default: WXT + React + TypeScript)
 Styling: {{styling}}
 Animation: {{animation}}
 Icons: {{icons}}

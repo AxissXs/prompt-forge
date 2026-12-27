@@ -28,7 +28,7 @@ export const defaultFormData: FormData = {
     coreFeatures: [], userFlows: "", mustHaves: [], niceToHaves: [], outOfScope: "", adminFeatures: [], permissions: "",
   },
   tech: {
-    frontend: [], styling: [], animation: [], icons: [], state: [], backend: [], database: [], auth: [], realtime: [], payments: [], ai: [], storage: [], analytics: [], testing: [], deployTarget: "vercel", hostingNotes: "", apiStyle: "tRPC typed + REST webhooks", monorepo: false, packageManager: "pnpm", tsStrict: true,
+    frontend: [], styling: [], animation: [], icons: [], state: [], backend: [], database: [], auth: [], realtime: [], payments: [], ai: [], storage: [], analytics: [], testing: [], deployTarget: "cloudflare", hostingNotes: "", apiStyle: "tRPC typed + REST webhooks", monorepo: false, packageManager: "pnpm", tsStrict: true,
   },
   data: {
     dataModels: "", thirdPartyApis: [], compliance: [], localization: [], offlineSupport: true, cachingStrategy: "", rateLimits: "",

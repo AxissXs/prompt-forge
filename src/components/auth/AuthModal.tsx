@@ -1,8 +1,11 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "../../context/AuthContext";
-import { executeRecaptcha, onRecaptchaLoading } from "../../services/recaptcha";
-import { registerSchema, loginSchema } from "../../utils/validation";
+import { executeBotToken, ensureBotSettings, getTurnstileSiteKey } from "../../services/botProtection";
+import { TurnstileWidget } from "./Turnstile";
+import { backend, IS_LOCAL_BACKEND } from "../../services/backend";
+import { validateRegister, validateLogin } from "../../utils/validation";
+import type { Session, PromptTemplate } from "../../types";
 
 function Spinner() {
   return (
@@ -21,26 +24,55 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [recaptchaLoading, setRecaptchaLoading] = useState(false);
+  const [step, setStep] = useState<"auth" | "merge">("auth");
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState("");
+  const [registrationOpen, setRegistrationOpen] = useState(true);
+
+  // Start each opening on the auth form with a clean slate, and refresh
+  // runtime settings (Turnstile site key, registration open/closed).
+  useEffect(() => {
+    if (!open) return;
+    setStep("auth");
+    setSessionToken(null);
+    setError("");
+    let cancelled = false;
+    void ensureBotSettings().then((s) => {
+      if (cancelled) return;
+      setTurnstileSiteKey(getTurnstileSiteKey());
+      setRegistrationOpen(s.registrationEnabled);
+      if (!s.registrationEnabled) setMode("login");
+    });
+    return () => { cancelled = true; };
+  }, [open]);
 
   useEffect(() => {
-    return onRecaptchaLoading(setRecaptchaLoading);
-  }, []);
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
   const reset = () => { setError(""); setPassword(""); };
 
-  const [step, setStep] = useState<"auth" | "merge">("auth");
-  const [sessionToken, setSessionToken] = useState<string | null>(null);
-
-  const getLocalDataCount = () => {
+  const getLocalData = (): { sessions: Session[]; templates: PromptTemplate[]; count: number } => {
     try {
-      const localSessions = JSON.parse(localStorage.getItem("promptforge_sessions_v3") || "[]");
-      const localTemplates = JSON.parse(localStorage.getItem("promptforge_custom_templates_v1") || "[]");
-      const realSessions = localSessions.filter((s: any) => s.data?.vision?.projectName || s.name !== "Untitled 1");
+      const localSessions = JSON.parse(localStorage.getItem("promptforge_sessions_v3") || "[]") as Session[];
+      const localTemplates = JSON.parse(localStorage.getItem("promptforge_custom_templates_v1") || "[]") as PromptTemplate[];
+      const realSessions = localSessions.filter((s) => s.data?.vision?.projectName || s.name !== "Untitled 1");
       return { sessions: realSessions, templates: localTemplates, count: realSessions.length + localTemplates.length };
     } catch {
       return { sessions: [], templates: [], count: 0 };
     }
+  };
+
+  const finish = () => {
+    onClose();
+    setEmail("");
+    setUsername("");
+    setPassword("");
+    setStep("auth");
+    setSessionToken(null);
   };
 
   const submit = async () => {
@@ -48,43 +80,33 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
     const trimmedEmail = email.trim();
     const trimmedUsername = username.trim();
 
-    if (mode === "register") {
-      const result = registerSchema.safeParse({ email: trimmedEmail, username: trimmedUsername, password });
-      if (!result.success) {
-        setError(result.error.issues[0]?.message || "Invalid input");
-        return;
-      }
-    } else {
-      const result = loginSchema.safeParse({ email: trimmedEmail, password });
-      if (!result.success) {
-        setError(result.error.issues[0]?.message || "Invalid input");
-        return;
-      }
+    const validationError = mode === "register"
+      ? validateRegister({ email: trimmedEmail, username: trimmedUsername, password })
+      : validateLogin({ email: trimmedEmail, password });
+    if (validationError) {
+      setError(validationError);
+      return;
     }
 
     setBusy(true);
     try {
       const action = mode === "register" ? "register" : "login";
-      const token = await executeRecaptcha(action);
+      const recaptchaToken = await executeBotToken(action);
+      const session = mode === "register"
+        ? await register(trimmedEmail, trimmedUsername, password, recaptchaToken)
+        : await login(trimmedEmail, password, recaptchaToken);
 
-      if (mode === "register") {
-        await register(trimmedEmail, trimmedUsername, password, token);
-      } else {
-        await login(trimmedEmail, password, token);
-      }
-
-      const { count } = getLocalDataCount();
-      const currentSession = JSON.parse(localStorage.getItem("pf_auth_session") || "null");
-
-      if (count > 0 && currentSession?.token) {
-        setSessionToken(currentSession.token);
+      // Offer to merge this device's local data into the cloud account —
+      // remote mode only; locally everything already lives in this browser.
+      const { count } = getLocalData();
+      if (!IS_LOCAL_BACKEND && count > 0) {
+        setSessionToken(session.token);
         setStep("merge");
       } else {
-        onClose();
-        setEmail(""); setUsername(""); reset();
+        finish();
       }
     } catch (e: any) {
-      setError(e.message || "Something went wrong");
+      setError(e?.message || "Something went wrong");
     } finally {
       setBusy(false);
     }
@@ -95,15 +117,12 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
     setError("");
     try {
       if (shouldMerge && sessionToken) {
-        const { sessions, templates } = getLocalDataCount();
-        const { backend } = await import("../../services/backend");
+        const { sessions, templates } = getLocalData();
         await backend.sync(sessionToken, sessions, templates);
       }
-      onClose();
-      setEmail(""); setUsername(""); reset();
-      setStep("auth");
+      finish();
     } catch (e: any) {
-      setError(e.message || "Sync failed");
+      setError(e?.message || "Sync failed");
     } finally {
       setBusy(false);
     }
@@ -111,11 +130,6 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
 
   const buttonContent = () => {
     if (busy) {
-      if (recaptchaLoading) return (
-        <span className="flex items-center justify-center gap-2">
-          <Spinner /> Loading reCAPTCHA…
-        </span>
-      );
       return (
         <span className="flex items-center justify-center gap-2">
           <Spinner /> {mode === "login" ? "Signing in…" : "Creating account…"}
@@ -135,7 +149,7 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.92, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.92, y: 20 }}
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Sign in or create account"
             className="w-full max-w-[420px] glass-strong rounded-[22px] overflow-hidden"
           >
             <AnimatePresence mode="wait">
@@ -153,36 +167,50 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
 
                   <div className="px-6">
                     <div className="flex glass-soft rounded-full p-[4px]">
-                      {(["login", "register"] as const).map((m) => (
-                        <button key={m} onClick={() => { setMode(m); reset(); }}
+                      {(["login", "register"] as const).filter((m) => registrationOpen || m === "login").map((m) => (
+                        <button key={m} type="button" onClick={() => { setMode(m); reset(); }}
                           className={`flex-1 px-4 py-[8px] rounded-full text-[13px] font-[600] capitalize transition ${mode === m ? "bg-[#dff3ff] text-[#0d2436]" : "text-[#c5d8f5]"}`}>
                           {m === "login" ? "Sign in" : "Register"}
                         </button>
                       ))}
                     </div>
+                    {!registrationOpen && (
+                      <div className="mt-3 text-[12px] text-[#ffd8a8] bg-amber-500/10 rounded-[10px] px-3 py-2">
+                        Registration is currently closed. Sign in with an existing account.
+                      </div>
+                    )}
                   </div>
 
-                  <div className="px-6 py-5 space-y-3">
-                    <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email"
+                  <form
+                    className="px-6 py-5 space-y-3"
+                    onSubmit={(e) => { e.preventDefault(); if (!busy) void submit(); }}
+                    noValidate
+                  >
+                    <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email"
+                      aria-label="Email" placeholder="Email"
                       className="w-full rounded-[12px] glass-soft px-4 py-[11px] text-[14px] outline-none text-[#eaf2ff] placeholder-[#8d9ec3] focus:ring-sky" />
                     <AnimatePresence>
                       {mode === "register" && (
                         <motion.input initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}
                           value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username"
+                          aria-label="Username" autoComplete="username"
                           className="w-full rounded-[12px] glass-soft px-4 py-[11px] text-[14px] outline-none text-[#eaf2ff] placeholder-[#8d9ec3] focus:ring-sky" />
                       )}
                     </AnimatePresence>
-                    <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password"
-                      onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
+                    <input value={password} onChange={(e) => setPassword(e.target.value)} type="password"
+                      autoComplete={mode === "register" ? "new-password" : "current-password"}
+                      aria-label="Password" placeholder="Password"
                       className="w-full rounded-[12px] glass-soft px-4 py-[11px] text-[14px] outline-none text-[#eaf2ff] placeholder-[#8d9ec3] focus:ring-sky" />
+
+                    {turnstileSiteKey && <TurnstileWidget action={mode} siteKey={turnstileSiteKey} />}
 
                     {error && <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="text-[12.5px] text-[#ff9ba0] bg-red-500/10 rounded-[10px] px-3 py-2">{error}</motion.div>}
 
-                    <button onClick={submit} disabled={busy || !email || !password || (mode === "register" && !username)}
+                    <button type="submit" disabled={busy || !email || !password || (mode === "register" && !username)}
                       className="w-full px-5 py-[12px] rounded-[14px] bg-gradient-to-r from-[#bde3ff] to-[#ffd8f7] text-[#142132] text-[14px] font-[650] disabled:opacity-40 hover:translate-y-[-1px] transition">
                       {buttonContent()}
                     </button>
-                  </div>
+                  </form>
                 </motion.div>
               ) : (
                 <motion.div key="merge" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="p-6 text-center space-y-4">
@@ -192,7 +220,7 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
                   <div>
                     <div className="text-[18px] font-[700]">Sync local data?</div>
                     <div className="text-[13px] text-[#99afda] mt-1 max-w-[320px] mx-auto">
-                      We detected {getLocalDataCount().count} custom template(s) and/or session ideas saved on this device. Would you like to merge them with your cloud account?
+                      We detected {getLocalData().count} custom template(s) and/or session ideas saved on this device. Would you like to merge them with your cloud account?
                     </div>
                   </div>
 

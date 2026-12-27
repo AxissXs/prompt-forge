@@ -5,7 +5,6 @@ import { backend } from "../services/backend";
 import { useAuth } from "../context/AuthContext";
 import { classNames } from "../utils/classNames";
 import { GlassPanel } from "./ui/GlassPanel";
-import { sanitize } from "../utils/sanitize";
 
 const TYPE_LABELS: Record<string, string> = {
   webapp: "Web App", saas: "SaaS", mobile: "Mobile", api: "API", extension: "Extension", "ai-agent": "AI Agent",
@@ -17,7 +16,8 @@ const TYPE_ICONS: Record<string, string> = {
 
 type Props = {
   onUseTemplate: (t: PublicTemplate) => void;
-  onUseIdea: (i: PublicIdea) => void;
+  /** Fetches the full idea (list payloads omit the snapshot) and clones it. */
+  onUseIdea: (i: PublicIdea) => Promise<void>;
   onViewProfile?: (username: string) => void;
 };
 
@@ -41,22 +41,67 @@ export function Explore({ onUseTemplate, onUseIdea, onViewProfile }: Props) {
   const [templates, setTemplates] = useState<PublicTemplate[]>([]);
   const [ideas, setIdeas] = useState<PublicIdea[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [liked, setLiked] = useState<Set<string>>(new Set());
+  const [cloningId, setCloningId] = useState<string | null>(null);
+  const [cloneError, setCloneError] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
-    const [t, i] = await Promise.all([backend.listPublicTemplates(), backend.listPublicIdeas()]);
-    setTemplates(t); setIdeas(i); setLoading(false);
-  }, []);
+    setError("");
+    try {
+      const [t, i] = await Promise.all([backend.listPublicTemplates(token), backend.listPublicIdeas(token)]);
+      setTemplates(t);
+      setIdeas(i);
+      setLiked(new Set([
+        ...t.filter((x) => x.likedByMe).map((x) => x.id),
+        ...i.filter((x) => x.likedByMe).map((x) => x.id),
+      ]));
+    } catch (e: any) {
+      setError(e?.message || "Could not load Explore");
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
 
   useEffect(() => { refresh(); }, [refresh]);
 
   const like = async (kind: "template" | "idea", id: string) => {
     if (!token || liked.has(id)) return;
-    await backend.like(token, kind, id);
+    // Optimistic UI; the server response carries the authoritative count
+    // and only counts the like once per user.
+    const applyCount = (likes: number) => {
+      if (kind === "template") setTemplates((prev) => prev.map((x) => x.id === id ? { ...x, likes } : x));
+      else setIdeas((prev) => prev.map((x) => x.id === id ? { ...x, likes } : x));
+    };
+    if (kind === "template") setTemplates((prev) => prev.map((x) => x.id === id ? { ...x, likes: x.likes + 1 } : x));
+    else setIdeas((prev) => prev.map((x) => x.id === id ? { ...x, likes: x.likes + 1 } : x));
     setLiked((p) => new Set(p).add(id));
-    refresh();
+    try {
+      const res = await backend.like(token, kind, id);
+      applyCount(res.likes);
+      if (!res.liked) {
+        setLiked((p) => { const n = new Set(p); n.delete(id); return n; });
+      }
+    } catch {
+      // Revert the optimistic update on failure.
+      if (kind === "template") setTemplates((prev) => prev.map((x) => x.id === id ? { ...x, likes: Math.max(0, x.likes - 1) } : x));
+      else setIdeas((prev) => prev.map((x) => x.id === id ? { ...x, likes: Math.max(0, x.likes - 1) } : x));
+      setLiked((p) => { const n = new Set(p); n.delete(id); return n; });
+    }
+  };
+
+  const cloneIdea = async (i: PublicIdea) => {
+    setCloningId(i.id);
+    setCloneError("");
+    try {
+      await onUseIdea(i);
+    } catch (e: any) {
+      setCloneError(e?.message || "Could not clone this idea");
+    } finally {
+      setCloningId(null);
+    }
   };
 
   const q = search.toLowerCase();
@@ -71,9 +116,9 @@ export function Explore({ onUseTemplate, onUseIdea, onViewProfile }: Props) {
           <div className="text-[22px] font-[700] glow-text">Explore</div>
           <div className="text-[13px] text-[#99afda]">Discover community templates and public ideas.</div>
         </div>
-        <div className="flex gap-2 items-center">
+        <div className="flex gap-2 items-center flex-wrap">
           <div className="relative">
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search…"
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search…" aria-label="Search Explore"
               className="rounded-[12px] glass-soft pl-9 pr-3 py-[9px] text-[13px] outline-none text-[#eaf2ff] placeholder-[#7d91bc] focus:ring-sky w-[200px]" />
             <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-[14px] h-[14px] text-[#7d91bc]" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M8 4a4 4 0 100 8 4 4 0 000-8zM2 8a6 6 0 1110.89 3.476l4.817 4.817a1 1 0 01-1.414 1.414l-4.816-4.816A6 6 0 012 8z" clipRule="evenodd" /></svg>
           </div>
@@ -87,6 +132,18 @@ export function Explore({ onUseTemplate, onUseIdea, onViewProfile }: Props) {
           </div>
         </div>
       </div>
+
+      {error && (
+        <GlassPanel className="p-5 text-center">
+          <div className="text-[14px] font-[600] mb-1">Couldn't load Explore</div>
+          <div className="text-[13px] text-[#8ea5cf] mb-3">{error}</div>
+          <button onClick={refresh} className="px-4 py-[8px] rounded-full bg-[#cffff8] text-[#06271f] text-[13px] font-[600]">Try again</button>
+        </GlassPanel>
+      )}
+
+      {cloneError && (
+        <div className="text-[12.5px] text-[#ff9ba0] bg-red-500/10 rounded-[10px] px-3 py-2">{cloneError}</div>
+      )}
 
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -107,18 +164,18 @@ export function Explore({ onUseTemplate, onUseIdea, onViewProfile }: Props) {
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="text-[18px] shrink-0">{TYPE_ICONS[t.projectType] || "📄"}</span>
-                      <div className="text-[14px] font-[700] leading-snug truncate">{sanitize(t.name)}</div>
+                      <div className="text-[14px] font-[700] leading-snug truncate">{t.name}</div>
                     </div>
                     <span className="text-[9px] px-[6px] py-[2px] rounded-full glass-soft text-[#a5c4e8] shrink-0">{TYPE_LABELS[t.projectType] || t.projectType}</span>
                   </div>
                   <div className="flex items-center gap-2 text-[11px] text-[#8ea5cf] mb-3">
                     <span className="w-5 h-5 rounded-full bg-gradient-to-br from-[#b7deff] to-[#ffb8f2] flex items-center justify-center text-[8px] font-[700] text-[#0d2436] shrink-0">
-                      {sanitize(t.authorName).slice(0, 1).toUpperCase()}
+                      {t.authorName.slice(0, 1).toUpperCase()}
                     </span>
                     {onViewProfile ? (
-                      <button onClick={() => onViewProfile(t.authorName)} className="hover:underline text-left">by {sanitize(t.authorName)}</button>
+                      <button onClick={() => onViewProfile(t.authorName)} className="hover:underline text-left">by {t.authorName}</button>
                     ) : (
-                      <span>by {sanitize(t.authorName)}</span>
+                      <span>by {t.authorName}</span>
                     )}
                     <span>·</span>
                     <span>{(t.content.length / 1000).toFixed(1)}k chars</span>
@@ -126,7 +183,7 @@ export function Explore({ onUseTemplate, onUseIdea, onViewProfile }: Props) {
                     <span>♥ {t.likes}</span>
                   </div>
                   <div className="relative flex-1">
-                    <pre className="text-[10.5px] mono text-[#9fb6d8] leading-relaxed bg-[#0a101c]/50 rounded-[12px] p-3 h-[110px] overflow-hidden whitespace-pre-wrap">{sanitize(t.content.slice(0, 360))}</pre>
+                    <pre className="text-[10.5px] mono text-[#9fb6d8] leading-relaxed bg-[#0a101c]/50 rounded-[12px] p-3 h-[110px] overflow-hidden whitespace-pre-wrap">{t.content.slice(0, 360)}</pre>
                     <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-[#0a101c]/80 to-transparent rounded-b-[12px]" />
                   </div>
                   <div className="flex items-center gap-2 mt-3 pt-3 border-t border-white/[.07]">
@@ -163,26 +220,26 @@ export function Explore({ onUseTemplate, onUseIdea, onViewProfile }: Props) {
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="text-[18px] shrink-0">{TYPE_ICONS[i.projectType] || "💡"}</span>
-                      <div className="text-[15px] font-[700] leading-snug truncate">{sanitize(i.projectName || i.name || "Untitled idea")}</div>
+                      <div className="text-[15px] font-[700] leading-snug truncate">{i.projectName || i.name || "Untitled idea"}</div>
                     </div>
                     <span className="text-[9px] px-[6px] py-[2px] rounded-full glass-soft text-[#a5c4e8] shrink-0">{TYPE_LABELS[i.projectType] || i.projectType}</span>
                   </div>
                   <div className="flex items-center gap-2 text-[11px] text-[#8ea5cf] mb-2">
                     <span className="w-5 h-5 rounded-full bg-gradient-to-br from-[#b7deff] to-[#ffb8f2] flex items-center justify-center text-[8px] font-[700] text-[#0d2436] shrink-0">
-                      {sanitize(i.authorName).slice(0, 1).toUpperCase()}
+                      {i.authorName.slice(0, 1).toUpperCase()}
                     </span>
                     {onViewProfile ? (
-                      <button onClick={() => onViewProfile(i.authorName)} className="hover:underline text-left">by {sanitize(i.authorName)}</button>
+                      <button onClick={() => onViewProfile(i.authorName)} className="hover:underline text-left">by {i.authorName}</button>
                     ) : (
-                      <span>by {sanitize(i.authorName)}</span>
+                      <span>by {i.authorName}</span>
                     )}
                     {i.likes > 0 && <><span>·</span><span>♥ {i.likes}</span></>}
                   </div>
-                  <div className="text-[12px] text-[#aebfe0] leading-relaxed line-clamp-3 mb-2">{sanitize(i.oneLiner || "—")}</div>
+                  <div className="text-[12px] text-[#aebfe0] leading-relaxed line-clamp-3 mb-2">{i.oneLiner || "—"}</div>
                   {i.tags.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 mb-2">
                       {i.tags.slice(0, 4).map((tg) => (
-                        <span key={tg} className="text-[10px] px-[7px] py-[2px] rounded-full glass-soft text-[#9db6df] border border-white/[.06]">{sanitize(tg)}</span>
+                        <span key={tg} className="text-[10px] px-[7px] py-[2px] rounded-full glass-soft text-[#9db6df] border border-white/[.06]">{tg}</span>
                       ))}
                       {i.tags.length > 4 && (
                         <span className="text-[10px] px-[7px] py-[2px] rounded-full glass-soft text-[#6d84aa]">+{i.tags.length - 4}</span>
@@ -201,8 +258,10 @@ export function Explore({ onUseTemplate, onUseIdea, onViewProfile }: Props) {
                       {i.likes}
                     </button>
                     <div className="flex-1" />
-                    <motion.button onClick={() => onUseIdea(i)} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}
-                      className="px-4 py-[6px] rounded-full bg-[#cffff8] text-[#06271f] text-[11.5px] font-[600] hover:shadow-[0_0_20px_rgba(100,255,220,.2)] transition">Clone idea</motion.button>
+                    <motion.button onClick={() => cloneIdea(i)} disabled={cloningId === i.id} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }}
+                      className="px-4 py-[6px] rounded-full bg-[#cffff8] text-[#06271f] text-[11.5px] font-[600] hover:shadow-[0_0_20px_rgba(100,255,220,.2)] transition disabled:opacity-60">
+                      {cloningId === i.id ? "Cloning…" : "Clone idea"}
+                    </motion.button>
                   </div>
                 </div>
               </motion.div>
