@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "../../context/AuthContext";
-import { executeRecaptcha } from "../../services/recaptcha";
+import { executeBotToken, ensureBotSettings, getTurnstileSiteKey } from "../../services/botProtection";
+import { TurnstileWidget } from "./Turnstile";
 import { backend, IS_LOCAL_BACKEND } from "../../services/backend";
-import { registerSchema, loginSchema } from "../../utils/validation";
+import { validateRegister, validateLogin } from "../../utils/validation";
 import type { Session, PromptTemplate } from "../../types";
 
 function Spinner() {
@@ -25,14 +26,24 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<"auth" | "merge">("auth");
   const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState("");
+  const [registrationOpen, setRegistrationOpen] = useState(true);
 
-  // Start each opening on the auth form with a clean slate.
+  // Start each opening on the auth form with a clean slate, and refresh
+  // runtime settings (Turnstile site key, registration open/closed).
   useEffect(() => {
-    if (open) {
-      setStep("auth");
-      setSessionToken(null);
-      setError("");
-    }
+    if (!open) return;
+    setStep("auth");
+    setSessionToken(null);
+    setError("");
+    let cancelled = false;
+    void ensureBotSettings().then((s) => {
+      if (cancelled) return;
+      setTurnstileSiteKey(getTurnstileSiteKey());
+      setRegistrationOpen(s.registrationEnabled);
+      if (!s.registrationEnabled) setMode("login");
+    });
+    return () => { cancelled = true; };
   }, [open]);
 
   useEffect(() => {
@@ -69,18 +80,18 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
     const trimmedEmail = email.trim();
     const trimmedUsername = username.trim();
 
-    const validation = mode === "register"
-      ? registerSchema.safeParse({ email: trimmedEmail, username: trimmedUsername, password })
-      : loginSchema.safeParse({ email: trimmedEmail, password });
-    if (!validation.success) {
-      setError(validation.error.issues[0]?.message || "Invalid input");
+    const validationError = mode === "register"
+      ? validateRegister({ email: trimmedEmail, username: trimmedUsername, password })
+      : validateLogin({ email: trimmedEmail, password });
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
     setBusy(true);
     try {
       const action = mode === "register" ? "register" : "login";
-      const recaptchaToken = await executeRecaptcha(action);
+      const recaptchaToken = await executeBotToken(action);
       const session = mode === "register"
         ? await register(trimmedEmail, trimmedUsername, password, recaptchaToken)
         : await login(trimmedEmail, password, recaptchaToken);
@@ -156,13 +167,18 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
 
                   <div className="px-6">
                     <div className="flex glass-soft rounded-full p-[4px]">
-                      {(["login", "register"] as const).map((m) => (
+                      {(["login", "register"] as const).filter((m) => registrationOpen || m === "login").map((m) => (
                         <button key={m} type="button" onClick={() => { setMode(m); reset(); }}
                           className={`flex-1 px-4 py-[8px] rounded-full text-[13px] font-[600] capitalize transition ${mode === m ? "bg-[#dff3ff] text-[#0d2436]" : "text-[#c5d8f5]"}`}>
                           {m === "login" ? "Sign in" : "Register"}
                         </button>
                       ))}
                     </div>
+                    {!registrationOpen && (
+                      <div className="mt-3 text-[12px] text-[#ffd8a8] bg-amber-500/10 rounded-[10px] px-3 py-2">
+                        Registration is currently closed. Sign in with an existing account.
+                      </div>
+                    )}
                   </div>
 
                   <form
@@ -185,6 +201,8 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
                       autoComplete={mode === "register" ? "new-password" : "current-password"}
                       aria-label="Password" placeholder="Password"
                       className="w-full rounded-[12px] glass-soft px-4 py-[11px] text-[14px] outline-none text-[#eaf2ff] placeholder-[#8d9ec3] focus:ring-sky" />
+
+                    {turnstileSiteKey && <TurnstileWidget action={mode} siteKey={turnstileSiteKey} />}
 
                     {error && <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="text-[12.5px] text-[#ff9ba0] bg-red-500/10 rounded-[10px] px-3 py-2">{error}</motion.div>}
 

@@ -2,7 +2,8 @@
 -- PromptForge v2 — NeonDB (Postgres) schema
 -- Run against your Neon database:  psql "$DATABASE_URL" -f db/schema.sql
 -- (or paste into the Neon SQL editor). Safe to re-run: idempotent.
--- Upgrading an existing v1 database? Use db/migrate-v2.sql instead.
+-- Upgrading an existing v1 database? Use db/migrate-v2.sql, then
+-- db/migrate-v3.sql (roles, bans, app settings).
 -- ===========================================================================
 
 create extension if not exists "pgcrypto";        -- gen_random_uuid()
@@ -17,6 +18,8 @@ create table if not exists users (
   avatar_url    text,
   website_url   text,
   social_links  jsonb default '[]'::jsonb,
+  role          text not null default 'user' check (role in ('user', 'admin')),
+  banned_at     timestamptz,                       -- non-null = account suspended
   created_at    timestamptz not null default now()
 );
 -- case-insensitive uniqueness for login / profile lookup
@@ -101,3 +104,15 @@ create table if not exists login_attempts (
 );
 create index if not exists idx_login_attempts_lookup
   on login_attempts (email, ip, created_at desc);
+
+-- ── App settings (admin-editable runtime config; secrets stay in env) ──────
+create table if not exists app_settings (
+  key        text primary key,                     -- registration_enabled | bot_protection_mode | turnstile_site_key
+  value      text not null,
+  updated_at timestamptz not null default now()
+);
+insert into app_settings (key, value) values
+  ('registration_enabled', 'true'),
+  ('bot_protection_mode',  'auto'),
+  ('turnstile_site_key',   '')
+on conflict (key) do nothing;

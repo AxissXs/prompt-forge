@@ -28,28 +28,32 @@ all work through that one interface — going live is env configuration only.
    ```
 
    Tables: `users`, `auth_sessions`, `ideas`, `templates`, `share_links`,
-   `likes`, `login_attempts`.
+   `likes`, `login_attempts`, `app_settings`.
 
-   **Upgrading from v1?** Run `db/migrate-v2.sql` instead — see
-   [Upgrading from v1](#upgrading-from-v1) below for the two breaking
-   changes (password hashing + session storage).
+   **Upgrading from v1?** Run `db/migrate-v2.sql`, then `db/migrate-v3.sql`
+   (adds `users.role`, `users.banned_at`, and the `app_settings` table) —
+   see [Upgrading from v1](#upgrading-from-v1) below.
 
 ## 2. Secrets
 
 ```bash
 npx wrangler login
 npx wrangler secret put DATABASE_URL          # Neon connection string
-npx wrangler secret put RECAPTCHA_SECRET_KEY  # Google reCAPTCHA v3 secret
+npx wrangler secret put TURNSTILE_SECRET_KEY  # Cloudflare Turnstile secret (preferred)
+npx wrangler secret put RECAPTCHA_SECRET_KEY  # Google reCAPTCHA v3 secret (fallback)
 ```
 
-`RECAPTCHA_SECRET_KEY` is optional: when unset, reCAPTCHA verification is
-disabled (check `GET /api/health` → `"recaptcha": "configured"|"disabled"`).
-Set it in production, together with the matching frontend site key.
+Bot protection: `TURNSTILE_SECRET_KEY` is checked first; if unset,
+`RECAPTCHA_SECRET_KEY` is used instead. Both are optional — when neither
+is set, verification is disabled (see `/api/health`, which reports
+`botProtection: "turnstile" | "recaptcha" | "disabled"`). An hourly cron
+(`scheduled` handler) deletes expired sessions and stale login attempts.
+Set the matching frontend site key too (see §5).
 
 ## 3. Build & deploy
 
 ```bash
-cp .env.example .env   # set VITE_API_BASE=/api and VITE_RECAPTCHA_SITE_KEY
+cp .env.example .env   # set VITE_API_BASE=/api and VITE_TURNSTILE_SITE_KEY
 npm install
 npm run deploy         # typecheck + vite build + wrangler deploy
 ```
@@ -84,7 +88,7 @@ real `DATABASE_URL`, set `VITE_API_BASE=/api` in `.env`, then run
 
 | Route | Purpose |
 | ----- | ------- |
-| `POST /api/auth` | register / login / logout (+ reCAPTCHA verify, login throttling) |
+| `POST /api/auth` | register / login / logout (+ bot-protection verify, login throttling) |
 | `GET  /api/auth` | resolve current user from bearer token |
 | `GET  /api/explore?kind=templates\|ideas` | public listings (paginated, `likedByMe` when signed in) |
 | `GET  /api/explore?kind=idea&id=…` | one full public idea |
@@ -95,7 +99,12 @@ real `DATABASE_URL`, set `VITE_API_BASE=/api` in `.env`, then run
 | `POST /api/profile` | partial profile update (omitted fields unchanged, `""` clears) |
 | `POST /api/sync` | upsert this device's sessions/templates by client id |
 | `GET  /api/library` | which of my items are public (client ids) |
-| `GET  /api/health` | deployment health (db reachable? reCAPTCHA configured?) |
+| `GET  /api/me` | my dashboard: stats + my templates/ideas with likes/uses |
+| `POST /api/me` | changePassword / deleteTemplate / deleteIdea / deleteAccount |
+| `GET  /api/settings` | public runtime settings (registration open?, bot mode, Turnstile site key) |
+| `GET  /api/admin?view=overview\|users\|content\|settings` | admin panel data (admin role required) |
+| `POST /api/admin` | admin actions: setRole, ban/unban/delete user, unpublish/delete content, setSetting |
+| `GET  /api/health` | deployment health (db reachable? bot protection configured?) |
 
 Passwords are hashed with **PBKDF2-HMAC-SHA256 (WebCrypto, 120k iterations)**;
 sessions are opaque bearer tokens stored **SHA-256 hashed** at rest.
@@ -116,18 +125,22 @@ Two intentional breaking changes:
 
 Run `db/migrate-v2.sql` once against your Neon database before deploying
 v2. It is idempotent and backfills the new denormalized Explore columns
-and idea like-counters from existing data.
+and idea like-counters from existing data. Then run `db/migrate-v3.sql`
+(roles, bans, `app_settings`) before deploying v3 — also idempotent, and
+existing data is untouched.
 
 ## Environment variables
 
 ```bash
 # Build-time (frontend bundle — public values only)
 VITE_API_BASE=/api                        # same-origin Worker API
-VITE_RECAPTCHA_SITE_KEY=your_site_key     # omit → Google test key (demo)
+VITE_TURNSTILE_SITE_KEY=your_site_key     # Turnstile widget site key (preferred)
+VITE_RECAPTCHA_SITE_KEY=your_site_key     # reCAPTCHA v3 fallback; omit → Google test key (demo)
 
 # Worker secrets (wrangler secret put)
 DATABASE_URL=postgres://...neon.tech/...  # Neon connection string
-RECAPTCHA_SECRET_KEY=your_secret_key      # optional but recommended
+TURNSTILE_SECRET_KEY=your_secret_key      # preferred; checked first when set
+RECAPTCHA_SECRET_KEY=your_secret_key      # fallback when Turnstile is unset
 
 # Worker vars (wrangler.toml [vars])
 ALLOWED_ORIGIN=*                          # CORS allow-list; set to your
@@ -146,3 +159,29 @@ localStorage — ideal for local development and the static preview.
 - **Private share links** — `#/shared/<token>` read-only view of an idea, cloneable.
 - **Sync on sign-in** — optionally merge this device's local ideas/templates
   into your account.
+- **Dashboard** — manage your templates/ideas (publish state, likes/uses),
+  change your password, or delete your account.
+- **Admin panel** — admins only (see below): analytics overview, user
+  management (promote/demote, ban, delete), content moderation
+  (unpublish/delete anything public), and runtime settings.
+
+## Admin panel & roles
+
+Users have a `role` (`user` | `admin`) and can be banned
+(`banned_at` — banned users can't sign in and existing sessions stop
+working immediately). The 🛡️ Admin nav item only appears for admins;
+every `/api/admin` call is re-checked server-side.
+
+**Making the first admin** — either set the `ADMIN_EMAILS` Worker var
+(comma-separated; those emails are admin on sign-in, no SQL needed), or:
+
+```sql
+update users set role = 'admin' where lower(email) = 'you@example.com';
+```
+
+**Runtime settings** (admin-editable in ⚙️ Settings, stored in
+`app_settings`, effective immediately): registration open/closed,
+bot-protection mode (`auto`/`turnstile`/`recaptcha`/`disabled`), and the
+Turnstile **site key** (public — served via `GET /api/settings`, overrides
+`VITE_TURNSTILE_SITE_KEY`). Secret keys are never stored in the DB; the
+settings page only shows whether each secret is configured.

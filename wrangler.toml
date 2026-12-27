@@ -25,10 +25,19 @@ enabled = true
 # to your custom domain if the API is called cross-origin.
 ALLOWED_ORIGIN = "*"
 
+# ── Scheduled cleanup (hourly): deletes expired sessions/login attempts ───
+[triggers]
+crons = ["0 * * * *"]
+
 # ── Secrets (never commit values — set with `wrangler secret put`) ────────
 #   DATABASE_URL          Neon Postgres connection string
-#   RECAPTCHA_SECRET_KEY  Google reCAPTCHA v3 secret (optional; when unset
-#                         verification is disabled — check /api/health)
+#   TURNSTILE_SECRET_KEY  Cloudflare Turnstile secret (preferred bot
+#                         protection; when unset, reCAPTCHA is used, and
+#                         when neither is set verification is disabled —
+#                         check /api/health)
+#   RECAPTCHA_SECRET_KEY  Google reCAPTCHA v3 secret (fallback, optional)
+#   ADMIN_EMAILS          comma-separated emails granted admin on sign-in
+#                         (bootstrap path; or promote via SQL — see DEPLOYMENT.md)
 #
 # Custom domain (optional): add a route below or via the dashboard, e.g.
 # routes = [{ pattern = "promptforge.example.com", custom_domain = true }]

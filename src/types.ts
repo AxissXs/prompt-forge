@@ -176,6 +176,7 @@ export type User = {
   id: string;
   email: string;
   username: string;
+  role: "user" | "admin";
   displayName?: string;
   avatarUrl?: string;
   websiteUrl?: string;
@@ -186,6 +187,62 @@ export type User = {
 export type AuthSession = {
   token: string;
   user: User;
+};
+
+/* ─── Runtime settings (public subset served by GET /api/settings) ─── */
+export type BotProtectionMode = "auto" | "turnstile" | "recaptcha" | "disabled";
+export type PublicSettings = {
+  registrationEnabled: boolean;
+  botProtectionMode: BotProtectionMode;
+  turnstileSiteKey: string;
+};
+
+/* ─── Dashboard (GET /api/me) ─── */
+export type MyTemplateRow = {
+  id: string; clientId: string; name: string; projectType: ProjectType;
+  isPublic: boolean; likes: number; uses: number; updatedAt: number;
+};
+export type MyIdeaRow = {
+  id: string; clientId: string; name: string; projectName: string;
+  projectType: ProjectType; isPublic: boolean; likes: number; updatedAt: number;
+};
+export type MyContent = {
+  stats: {
+    templates: number; publicTemplates: number; ideas: number; publicIdeas: number;
+    likesReceived: number; usesReceived: number;
+  };
+  templates: MyTemplateRow[];
+  ideas: MyIdeaRow[];
+};
+
+/* ─── Admin ─── */
+export type AdminOverview = {
+  users: { total: number; admins: number; banned: number; new7d: number; new30d: number };
+  templates: { total: number; public: number; likes: number; uses: number };
+  ideas: { total: number; public: number; likes: number };
+  shares: number;
+  activeSessions: number;
+  dailySignups: { date: string; count: number }[];
+  topTemplates: { id: string; name: string; projectType: ProjectType; likes: number; uses: number; author: string }[];
+  topIdeas: { id: string; name: string; projectType: ProjectType; likes: number; author: string }[];
+};
+export type AdminUserRow = {
+  id: string; email: string; username: string; role: "user" | "admin";
+  banned: boolean; createdAt: number;
+  templatesCount: number; ideasCount: number; likesReceived: number;
+};
+export type AdminContentRow = {
+  id: string; name: string; projectType: ProjectType; isPublic: boolean;
+  likes: number; uses: number; author: string; updatedAt: number;
+};
+export type AdminSettingsView = {
+  settings: PublicSettings;
+  env: {
+    turnstileSecretConfigured: boolean;
+    recaptchaSecretConfigured: boolean;
+    adminEmailsConfigured: boolean;
+    allowedOrigin: string;
+  };
 };
 
 export type PublicTemplate = {

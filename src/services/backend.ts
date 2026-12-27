@@ -1,6 +1,7 @@
 import type {
   AuthSession, User, FormData, PromptTemplate, Session, SocialLink,
   PublicTemplate, PublicIdea, PublicProfile, SharedIdea, MyLibrary,
+  PublicSettings, MyContent, AdminOverview, AdminUserRow, AdminContentRow, AdminSettingsView,
 } from "../types";
 import { uid } from "../utils/uid";
 import { normalizeFormData } from "../utils/normalize";
@@ -48,6 +49,17 @@ export interface BackendApi {
   getUserProfile(username: string): Promise<PublicProfile | null>;
   updateProfile(token: string, patch: ProfilePatch): Promise<User>;
   sync(token: string, sessions: Session[], templates: PromptTemplate[]): Promise<void>;
+  getPublicSettings(): Promise<PublicSettings>;
+  getMyContent(token: string): Promise<MyContent>;
+  deleteMyTemplate(token: string, clientId: string): Promise<void>;
+  deleteMyIdea(token: string, clientId: string): Promise<void>;
+  changePassword(token: string, currentPassword: string, newPassword: string): Promise<void>;
+  deleteAccount(token: string, password: string): Promise<void>;
+  getAdminOverview(token: string): Promise<AdminOverview>;
+  listAdminUsers(token: string, q: string, limit: number, offset: number): Promise<AdminUserRow[]>;
+  listAdminContent(token: string, kind: "templates" | "ideas", q: string, scope: "public" | "all", limit: number, offset: number): Promise<AdminContentRow[]>;
+  adminAction(token: string, body: Record<string, unknown>): Promise<void>;
+  getAdminSettings(token: string): Promise<AdminSettingsView>;
 }
 
 /* ============================ shared normalization ============================ */
@@ -67,6 +79,7 @@ function normalizeUser(raw: any): User {
     id: String(raw?.id ?? ""),
     email: String(raw?.email ?? ""),
     username: String(raw?.username ?? ""),
+    role: raw?.role === "admin" ? "admin" : "user",
     displayName: raw?.displayName ?? raw?.display_name ?? undefined,
     avatarUrl: raw?.avatarUrl ?? raw?.avatar_url ?? undefined,
     websiteUrl: raw?.websiteUrl ?? raw?.website_url ?? undefined,
@@ -253,7 +266,93 @@ const remote: BackendApi = {
       templates: templates.map((t) => ({ id: t.id, name: t.name, content: t.content, projectType: t.projectType })),
     }));
   },
+  async getPublicSettings() {
+    const data = await apiJson<any>("/settings");
+    return normalizePublicSettings(data);
+  },
+  async getMyContent(token) {
+    const data = await apiJson<any>("/me", { headers: authHeaders(token) });
+    return {
+      stats: {
+        templates: Number(data.stats?.templates ?? 0),
+        publicTemplates: Number(data.stats?.publicTemplates ?? 0),
+        ideas: Number(data.stats?.ideas ?? 0),
+        publicIdeas: Number(data.stats?.publicIdeas ?? 0),
+        likesReceived: Number(data.stats?.likesReceived ?? 0),
+        usesReceived: Number(data.stats?.usesReceived ?? 0),
+      },
+      templates: (Array.isArray(data.templates) ? data.templates : []).map((r: any) => ({
+        id: String(r.id), clientId: String(r.clientId), name: String(r.name ?? "Untitled"),
+        projectType: r.projectType, isPublic: Boolean(r.isPublic),
+        likes: Number(r.likes ?? 0) || 0, uses: Number(r.uses ?? 0) || 0,
+        updatedAt: Number(r.updatedAt ?? 0) || 0,
+      })),
+      ideas: (Array.isArray(data.ideas) ? data.ideas : []).map((r: any) => ({
+        id: String(r.id), clientId: String(r.clientId), name: String(r.name ?? "Untitled"),
+        projectName: String(r.projectName ?? r.name ?? "Untitled"),
+        projectType: r.projectType, isPublic: Boolean(r.isPublic),
+        likes: Number(r.likes ?? 0) || 0, updatedAt: Number(r.updatedAt ?? 0) || 0,
+      })),
+    };
+  },
+  async deleteMyTemplate(token, clientId) {
+    await apiJson("/me", postJson(token, { action: "deleteTemplate", clientId }));
+  },
+  async deleteMyIdea(token, clientId) {
+    await apiJson("/me", postJson(token, { action: "deleteIdea", clientId }));
+  },
+  async changePassword(token, currentPassword, newPassword) {
+    await apiJson("/me", postJson(token, { action: "changePassword", currentPassword, newPassword }));
+  },
+  async deleteAccount(token, password) {
+    await apiJson("/me", postJson(token, { action: "deleteAccount", password }));
+  },
+  async getAdminOverview(token) {
+    return apiJson<AdminOverview>("/admin?view=overview", { headers: authHeaders(token) });
+  },
+  async listAdminUsers(token, q, limit, offset) {
+    const data = await apiJson<any>(`/admin?view=users&q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`, { headers: authHeaders(token) });
+    return (Array.isArray(data.items) ? data.items : []).map((r: any) => ({
+      id: String(r.id), email: String(r.email ?? ""), username: String(r.username ?? ""),
+      role: r.role === "admin" ? "admin" as const : "user" as const,
+      banned: Boolean(r.banned), createdAt: Number(r.createdAt ?? 0) || 0,
+      templatesCount: Number(r.templatesCount ?? 0), ideasCount: Number(r.ideasCount ?? 0),
+      likesReceived: Number(r.likesReceived ?? 0),
+    }));
+  },
+  async listAdminContent(token, kind, q, scope, limit, offset) {
+    const data = await apiJson<any>(`/admin?view=content&kind=${kind}&scope=${scope}&q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`, { headers: authHeaders(token) });
+    return (Array.isArray(data.items) ? data.items : []).map((r: any) => ({
+      id: String(r.id), name: String(r.name ?? "Untitled"), projectType: r.projectType,
+      isPublic: Boolean(r.isPublic), likes: Number(r.likes ?? 0) || 0, uses: Number(r.uses ?? 0) || 0,
+      author: String(r.author ?? ""), updatedAt: Number(r.updatedAt ?? 0) || 0,
+    }));
+  },
+  async adminAction(token, body) {
+    await apiJson("/admin", postJson(token, body));
+  },
+  async getAdminSettings(token) {
+    const data = await apiJson<any>("/admin?view=settings", { headers: authHeaders(token) });
+    return {
+      settings: normalizePublicSettings(data.settings),
+      env: {
+        turnstileSecretConfigured: Boolean(data.env?.turnstileSecretConfigured),
+        recaptchaSecretConfigured: Boolean(data.env?.recaptchaSecretConfigured),
+        adminEmailsConfigured: Boolean(data.env?.adminEmailsConfigured),
+        allowedOrigin: String(data.env?.allowedOrigin ?? "*"),
+      },
+    };
+  },
 };
+
+function normalizePublicSettings(raw: any): PublicSettings {
+  const mode = raw?.botProtectionMode;
+  return {
+    registrationEnabled: raw?.registrationEnabled !== false,
+    botProtectionMode: mode === "turnstile" || mode === "recaptcha" || mode === "disabled" ? mode : "auto",
+    turnstileSiteKey: String(raw?.turnstileSiteKey ?? ""),
+  };
+}
 
 /* ============================ LOCAL ADAPTER ============================
  * Single-browser demo DB backed by localStorage. Passwords are hashed
@@ -264,6 +363,7 @@ const remote: BackendApi = {
 const LS = {
   users: "pf_users", pubT: "pf_public_templates", pubI: "pf_public_ideas",
   shares: "pf_shares", likes: "pf_likes_v1",
+  sessions: "promptforge_sessions_v3", customTemplates: "promptforge_custom_templates_v1",
 };
 type StoredUser = User & { passwordHash: string };
 const read = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
@@ -273,7 +373,7 @@ const delay = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 
 function stripUser(u: StoredUser): User {
   const { passwordHash: _ignored, ...user } = u;
-  return user;
+  return { ...user, role: user.role === "admin" ? "admin" : "user" };
 }
 
 /** Local tokens look like `local-<userId>`. */
@@ -345,7 +445,7 @@ const local: BackendApi = {
     const users = read<StoredUser[]>(LS.users, []);
     if (users.some((u) => u.email.toLowerCase() === cleanEmail)) throw new Error("Email already registered");
     if (users.some((u) => u.username.toLowerCase() === cleanUsername.toLowerCase())) throw new Error("Username already taken");
-    const user: User = { id: uid(), email: cleanEmail, username: cleanUsername, createdAt: Date.now() };
+    const user: User = { id: uid(), email: cleanEmail, username: cleanUsername, role: "user", createdAt: Date.now() };
     users.push({ ...user, passwordHash: demoHash(password) });
     write(LS.users, users);
     return { token: `local-${user.id}`, user };
@@ -475,6 +575,88 @@ const local: BackendApi = {
   async sync(_token, _sessions, _templates) {
     await delay(250); // demo mode: local data already lives in this browser
   },
+  async getPublicSettings() {
+    return { registrationEnabled: true, botProtectionMode: "auto", turnstileSiteKey: "" };
+  },
+  async getMyContent(token) {
+    await delay(100);
+    const userId = userIdFromToken(token);
+    const sessions = read<Session[]>(LS.sessions, []);
+    const templates = read<PromptTemplate[]>(LS.customTemplates, []);
+    const pubT = read<PublicTemplate[]>(LS.pubT, []).filter((x) => x.authorId === userId);
+    const pubI = read<PublicIdea[]>(LS.pubI, []).filter((x) => x.authorId === userId);
+    const pubTByClient = new Map(pubT.map((x) => [x.templateId, x]));
+    const pubIByClient = new Map(pubI.map((x) => [x.sessionId, x]));
+    const templateRows = templates.map((t) => {
+      const pub = pubTByClient.get(t.id);
+      return {
+        id: pub?.id ?? t.id, clientId: t.id, name: t.name, projectType: t.projectType,
+        isPublic: Boolean(pub), likes: pub?.likes ?? 0, uses: pub?.uses ?? 0,
+        updatedAt: t.updatedAt ?? t.createdAt ?? 0,
+      };
+    });
+    const ideaRows = sessions.map((s) => {
+      const data = normalizeFormData(s.data);
+      const pub = pubIByClient.get(s.id);
+      return {
+        id: pub?.id ?? s.id, clientId: s.id, name: s.name,
+        projectName: data.vision.projectName || s.name,
+        projectType: data.vision.projectType, isPublic: Boolean(pub),
+        likes: pub?.likes ?? 0, updatedAt: s.updatedAt ?? 0,
+      };
+    });
+    return {
+      stats: {
+        templates: templateRows.length,
+        publicTemplates: templateRows.filter((x) => x.isPublic).length,
+        ideas: ideaRows.length,
+        publicIdeas: ideaRows.filter((x) => x.isPublic).length,
+        likesReceived: templateRows.reduce((a, x) => a + x.likes, 0) + ideaRows.reduce((a, x) => a + x.likes, 0),
+        usesReceived: templateRows.reduce((a, x) => a + x.uses, 0),
+      },
+      templates: templateRows,
+      ideas: ideaRows,
+    };
+  },
+  async deleteMyTemplate(_token, clientId) {
+    write(LS.customTemplates, read<PromptTemplate[]>(LS.customTemplates, []).filter((x) => x.id !== clientId));
+    await local.unpublishTemplate(_token, clientId);
+  },
+  async deleteMyIdea(_token, clientId) {
+    write(LS.sessions, read<Session[]>(LS.sessions, []).filter((x) => x.id !== clientId));
+    await local.unpublishIdea(_token, clientId);
+  },
+  async changePassword(token, currentPassword, newPassword) {
+    await delay(120);
+    const userId = userIdFromToken(token);
+    const users = read<StoredUser[]>(LS.users, []);
+    const idx = users.findIndex((u) => u.id === userId);
+    if (idx < 0) throw new Error("User not found — please sign in again");
+    if (users[idx].passwordHash !== demoHash(currentPassword)) throw new Error("Current password is incorrect");
+    users[idx].passwordHash = demoHash(newPassword);
+    write(LS.users, users);
+  },
+  async deleteAccount(token, password) {
+    await delay(120);
+    const userId = userIdFromToken(token);
+    const users = read<StoredUser[]>(LS.users, []);
+    const me = users.find((u) => u.id === userId);
+    if (!me) throw new Error("User not found — please sign in again");
+    if (me.passwordHash !== demoHash(password)) throw new Error("Password is incorrect");
+    write(LS.users, users.filter((u) => u.id !== userId));
+    write(LS.pubT, read<PublicTemplate[]>(LS.pubT, []).filter((x) => x.authorId !== userId));
+    write(LS.pubI, read<PublicIdea[]>(LS.pubI, []).filter((x) => x.authorId !== userId));
+    const shares = read<Record<string, any>>(LS.shares, {});
+    for (const k of Object.keys(shares)) {
+      if (shares[k]?.ownerUserId === userId) delete shares[k];
+    }
+    write(LS.shares, shares);
+  },
+  async getAdminOverview() { throw new Error("Admin panel requires the server backend (VITE_API_BASE)"); },
+  async listAdminUsers() { throw new Error("Admin panel requires the server backend (VITE_API_BASE)"); },
+  async listAdminContent() { throw new Error("Admin panel requires the server backend (VITE_API_BASE)"); },
+  async adminAction() { throw new Error("Admin panel requires the server backend (VITE_API_BASE)"); },
+  async getAdminSettings() { throw new Error("Admin panel requires the server backend (VITE_API_BASE)"); },
 };
 
 export const backend: BackendApi = IS_LOCAL_BACKEND ? local : remote;
