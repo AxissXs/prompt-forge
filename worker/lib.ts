@@ -9,6 +9,11 @@
 //   TURNSTILE_SECRET_KEY  — Cloudflare Turnstile secret (preferred)
 //   RECAPTCHA_SECRET_KEY  — Google reCAPTCHA v3 secret (fallback)
 // When neither is set, verification is disabled (see /api/health).
+// Runtime admin-editable settings live in the app_settings table
+// (registration_enabled, bot_protection_mode, turnstile_site_key) — see
+// worker/admin.ts. Secrets are NEVER stored in the database.
+//   ADMIN_EMAILS          — comma-separated emails granted admin on login
+//                           (bootstrap path for the first admin)
 //   ALLOWED_ORIGIN        — single allowed CORS origin (default "*")
 // ===========================================================================
 import { neon } from "@neondatabase/serverless";
@@ -17,6 +22,7 @@ export interface Env {
   DATABASE_URL: string;
   TURNSTILE_SECRET_KEY?: string;
   RECAPTCHA_SECRET_KEY?: string;
+  ADMIN_EMAILS?: string;
   ALLOWED_ORIGIN?: string;
   ASSETS: Fetcher;
 }
@@ -113,44 +119,47 @@ export async function tokenHash(token: string): Promise<string> {
 /* ── Bot protection: Cloudflare Turnstile preferred, reCAPTCHA fallback ──
  * When no secret is configured verification is disabled (the health
  * endpoint reports this); set a secret in production. */
-export async function verifyBotProtection(
-  env: Env,
-  token: unknown,
+export type BotProtectionMode = "auto" | "turnstile" | "recaptcha" | "disabled";
+
+export function normalizeBotMode(v: unknown): BotProtectionMode {
+  return v === "turnstile" || v === "recaptcha" || v === "disabled" ? v : "auto";
+}
+
+async function tryTurnstileVerify(
+  secret: string,
+  token: string,
   expectedAction?: string,
   remoteIp?: string,
 ): Promise<boolean> {
-  const hasSecret = Boolean(env.TURNSTILE_SECRET_KEY?.trim() || env.RECAPTCHA_SECRET_KEY?.trim());
-  if (!hasSecret) return true; // not configured -> disabled
-  if (typeof token !== "string" || !token) return false;
-
-  const turnstileSecret = env.TURNSTILE_SECRET_KEY?.trim();
-  if (turnstileSecret) {
-    try {
-      const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          secret: turnstileSecret,
-          response: token,
-          ...(remoteIp ? { remoteip: remoteIp } : {}),
-        }),
-      });
-      const data = (await res.json()) as { success?: boolean; action?: string };
-      if (!data.success) return false;
-      if (expectedAction && data.action && data.action !== expectedAction) return false;
-      return true;
-    } catch {
-      return false;
-    }
+  try {
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        secret,
+        response: token,
+        ...(remoteIp ? { remoteip: remoteIp } : {}),
+      }),
+    });
+    const data = (await res.json()) as { success?: boolean; action?: string };
+    if (!data.success) return false;
+    if (expectedAction && data.action && data.action !== expectedAction) return false;
+    return true;
+  } catch {
+    return false;
   }
+}
 
-  const recaptchaSecret = env.RECAPTCHA_SECRET_KEY?.trim();
-  if (!recaptchaSecret) return true;
+async function tryRecaptchaVerify(
+  secret: string,
+  token: string,
+  expectedAction?: string,
+): Promise<boolean> {
   try {
     const res = await fetch("https://www.google.com/recaptcha/api/siteverify", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ secret: recaptchaSecret, response: token }),
+      body: new URLSearchParams({ secret, response: token }),
     });
     const data = (await res.json()) as { success?: boolean; score?: number; action?: string };
     if (!data.success) return false;
@@ -160,6 +169,40 @@ export async function verifyBotProtection(
   } catch {
     return false;
   }
+}
+
+/**
+ * Verify a bot-protection token. `mode` comes from the admin-editable
+ * app_settings table: "disabled" skips verification entirely; "turnstile" /
+ * "recaptcha" force that provider (falling through to the other if its
+ * secret is missing); "auto" prefers Turnstile, then reCAPTCHA. When no
+ * provider secret is configured at all, verification is disabled.
+ */
+export async function verifyBotProtection(
+  env: Env,
+  token: unknown,
+  expectedAction?: string,
+  remoteIp?: string,
+  mode?: string,
+): Promise<boolean> {
+  const m = normalizeBotMode(mode);
+  if (m === "disabled") return true;
+
+  const turnstileSecret = env.TURNSTILE_SECRET_KEY?.trim();
+  const recaptchaSecret = env.RECAPTCHA_SECRET_KEY?.trim();
+  if (!turnstileSecret && !recaptchaSecret) return true; // not configured -> disabled
+  if (typeof token !== "string" || !token) return false;
+
+  const order: Array<() => Promise<boolean>> = [];
+  const addTurnstile = () => { if (turnstileSecret) order.push(() => tryTurnstileVerify(turnstileSecret, token, expectedAction, remoteIp)); };
+  const addRecaptcha = () => { if (recaptchaSecret) order.push(() => tryRecaptchaVerify(recaptchaSecret, token, expectedAction)); };
+  if (m === "recaptcha") { addRecaptcha(); addTurnstile(); }
+  else { addTurnstile(); addRecaptcha(); }
+
+  // Only providers with a configured secret are in the list; the first
+  // one's verdict decides.
+  if (order.length) return await order[0]();
+  return true;
 }
 
 /* ── Row mapping ── */
@@ -173,11 +216,26 @@ export function toEpoch(v: unknown): number {
   return 0;
 }
 
-export function toPublicUser(row: any) {
+export type UserRole = "user" | "admin";
+
+/**
+ * Effective role: DB role wins, but emails listed in the ADMIN_EMAILS env
+ * var are also admins (bootstrap path for the first admin — no SQL needed).
+ */
+export function effectiveRole(env: Env | undefined, row: { email?: unknown; role?: unknown }): UserRole {
+  if (row?.role === "admin") return "admin";
+  const email = typeof row?.email === "string" ? row.email.toLowerCase() : "";
+  if (!email || !env?.ADMIN_EMAILS) return "user";
+  const allow = env.ADMIN_EMAILS.toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  return allow.includes(email) ? "admin" : "user";
+}
+
+export function toPublicUser(row: any, env?: Env) {
   return {
     id: String(row.id),
     email: String(row.email),
     username: String(row.username),
+    role: effectiveRole(env, row),
     displayName: row.display_name ?? undefined,
     avatarUrl: row.avatar_url ?? undefined,
     websiteUrl: row.website_url ?? undefined,
@@ -186,24 +244,84 @@ export function toPublicUser(row: any) {
   };
 }
 
-/** Resolve an Authorization bearer token to the frontend-shaped user, or null. */
-export async function getUserFromToken(db: Sql, authHeader?: string | null) {
+/** Resolve an Authorization bearer token to the frontend-shaped user, or null.
+ *  Banned users (banned_at set) resolve to null everywhere. */
+export async function getUserFromToken(db: Sql, authHeader?: string | null, env?: Env) {
   const token = authHeader?.replace(/^Bearer\s+/i, "").trim();
   if (!token) return null;
   const hash = await tokenHash(token);
   const rows = await db`
-    select u.id, u.email, u.username, u.display_name, u.avatar_url, u.website_url, u.social_links, u.created_at
+    select u.id, u.email, u.username, u.display_name, u.avatar_url, u.website_url, u.social_links, u.role, u.banned_at, u.created_at
     from auth_sessions s
     join users u on u.id = s.user_id
     where s.token_hash = ${hash} and s.expires_at > now()
     limit 1`;
-  return rows[0] ? toPublicUser(rows[0]) : null;
+  if (!rows[0] || rows[0].banned_at) return null;
+  return toPublicUser(rows[0], env);
 }
 
-export async function requireUser(db: Sql, req: Request) {
-  const user = await getUserFromToken(db, req.headers.get("authorization"));
+export async function requireUser(db: Sql, req: Request, env?: Env) {
+  const user = await getUserFromToken(db, req.headers.get("authorization"), env);
   if (!user) throw new HttpError(401, "unauthorized");
   return user;
+}
+
+/** Like requireUser, but additionally requires the admin role (403 otherwise). */
+export async function requireAdmin(db: Sql, req: Request, env: Env) {
+  const user = await getUserFromToken(db, req.headers.get("authorization"), env);
+  if (!user) throw new HttpError(401, "unauthorized");
+  if (user.role !== "admin") throw new HttpError(403, "admin required");
+  return user;
+}
+
+/* ── App settings (admin-editable runtime config) ── */
+
+export const SETTING_KEYS = ["registration_enabled", "bot_protection_mode", "turnstile_site_key"] as const;
+export type SettingKey = (typeof SETTING_KEYS)[number];
+
+const SETTING_DEFAULTS: Record<SettingKey, string> = {
+  registration_enabled: "true",
+  bot_protection_mode: "auto",
+  turnstile_site_key: "",
+};
+
+/** Validate + normalize an admin-supplied setting. Throws HttpError(400). */
+export function validateSetting(key: string, value: unknown): { key: SettingKey; value: string } {
+  if (key === "registration_enabled") {
+    if (value === true || value === "true") return { key, value: "true" };
+    if (value === false || value === "false") return { key, value: "false" };
+    throw new HttpError(400, "registration_enabled must be true or false");
+  }
+  if (key === "bot_protection_mode") {
+    if (typeof value !== "string" || !["auto", "turnstile", "recaptcha", "disabled"].includes(value)) {
+      throw new HttpError(400, "bot_protection_mode must be auto, turnstile, recaptcha, or disabled");
+    }
+    return { key, value };
+  }
+  if (key === "turnstile_site_key") {
+    if (typeof value !== "string") throw new HttpError(400, "turnstile_site_key must be a string");
+    const v = value.trim();
+    if (v.length > 200) throw new HttpError(400, "turnstile_site_key is too long");
+    if (v && !/^[A-Za-z0-9_-]+$/.test(v)) throw new HttpError(400, "turnstile_site_key looks invalid");
+    return { key, value: v };
+  }
+  throw new HttpError(400, `unknown setting: ${key}`);
+}
+
+export async function getAppSettings(db: Sql): Promise<Record<SettingKey, string>> {
+  const out: Record<SettingKey, string> = { ...SETTING_DEFAULTS };
+  const rows = await db`select key, value from app_settings`;
+  for (const r of rows) {
+    const k = String(r?.key ?? "") as SettingKey;
+    if (k in out) out[k] = String(r?.value ?? "");
+  }
+  return out;
+}
+
+export async function setAppSetting(db: Sql, key: SettingKey, value: string): Promise<void> {
+  await db`
+    insert into app_settings (key, value, updated_at) values (${key}, ${value}, now())
+    on conflict (key) do update set value = excluded.value, updated_at = now()`;
 }
 
 /* ── HTTP helpers ── */

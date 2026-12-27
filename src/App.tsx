@@ -24,6 +24,8 @@ import { ShareDialog } from "./components/ShareDialog";
 import { SharedView } from "./components/SharedView";
 import { ProfileEditor } from "./components/ProfileEditor";
 import { ProfilePage } from "./components/ProfilePage";
+import { Dashboard } from "./components/Dashboard";
+import { AdminPage } from "./components/admin/AdminPage";
 import { useAuth } from "./context/AuthContext";
 import { backend } from "./services/backend";
 import { freshFormData, normalizeFormData } from "./utils/normalize";
@@ -46,7 +48,7 @@ function builtInTemplates(): PromptTemplate[] {
   }));
 }
 
-type View = "builder" | "studio" | "explore";
+type View = "builder" | "studio" | "explore" | "dashboard" | "admin";
 
 export default function App() {
   const { user, token, logout } = useAuth();
@@ -246,6 +248,28 @@ export default function App() {
     setForm(data);
     setStepIdx(0);
     setView("builder");
+  };
+
+  // Dashboard helpers: open a locally-held idea in the builder, jump to the
+  // studio for editing, and drop locally-held copies after server deletes.
+  const openIdeaByClientId = (clientId: string) => {
+    if (sessions.some((s) => s.id === clientId)) {
+      setActiveId(clientId);
+      setView("builder");
+    }
+  };
+  const handleLocalDeleted = (kind: "idea" | "template", clientId: string) => {
+    if (kind === "template") {
+      setCustomTemplates((prev) => prev.filter((tpl) => tpl.id !== clientId));
+      return;
+    }
+    const remaining = sessions.filter((s) => s.id !== clientId);
+    if (remaining.length === 0) {
+      newSession();
+      return;
+    }
+    setSessions(remaining);
+    if (activeId === clientId) setActiveId(remaining[0].id);
   };
   const duplicateSession = () => {
     if (!activeRef.current) return;
@@ -721,6 +745,32 @@ export default function App() {
                 Explore{" "}
                 {!user && <span className="text-[10px] opacity-60">🔒</span>}
               </button>
+              {user && (
+                <button
+                  onClick={() => setView("dashboard")}
+                  className={classNames(
+                    "px-4 py-[8px] rounded-full text-[13px] font-[600] transition",
+                    view === "dashboard"
+                      ? "bg-[#dff3ff] text-[#0d2436] shadow-[0_0_18px_rgba(140,205,255,.22)]"
+                      : "text-[#c5d8f5]",
+                  )}
+                >
+                  Dashboard
+                </button>
+              )}
+              {user?.role === "admin" && (
+                <button
+                  onClick={() => setView("admin")}
+                  className={classNames(
+                    "px-4 py-[8px] rounded-full text-[13px] font-[600] transition",
+                    view === "admin"
+                      ? "bg-[#dff3ff] text-[#0d2436] shadow-[0_0_18px_rgba(140,205,255,.22)]"
+                      : "text-[#c5d8f5]",
+                  )}
+                >
+                  🛡️ Admin
+                </button>
+              )}
             </div>
             {view === "builder" && (
               <>
@@ -1040,6 +1090,32 @@ export default function App() {
                 setTemplates={setCustomTemplates}
                 onRequireAuth={() => setAuthOpen(true)}
               />
+            </motion.div>
+          ) : view === "dashboard" ? (
+            <motion.div
+              key="dashboard"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.25 }}
+            >
+              <Dashboard
+                localSessions={sessions}
+                localTemplates={customTemplates}
+                onOpenIdea={openIdeaByClientId}
+                onEditTemplate={() => setView("studio")}
+                onLocalDeleted={handleLocalDeleted}
+              />
+            </motion.div>
+          ) : view === "admin" ? (
+            <motion.div
+              key="admin"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ duration: 0.25 }}
+            >
+              <AdminPage />
             </motion.div>
           ) : (
             <motion.div

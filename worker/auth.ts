@@ -3,7 +3,7 @@
 import {
   Env, Sql, json, getJsonBody, clientIp,
   hashPassword, verifyPassword, newToken, tokenHash,
-  verifyBotProtection, getUserFromToken, toPublicUser, USERNAME_RE, EMAIL_RE,
+  verifyBotProtection, getUserFromToken, toPublicUser, USERNAME_RE, EMAIL_RE, getAppSettings,
 } from "./lib";
 
 /* ── Login attempt throttling (DB-backed, works across isolates) ── */
@@ -43,7 +43,7 @@ async function createSession(db: Sql, userId: string): Promise<string> {
 
 export async function handleAuth(req: Request, env: Env, db: Sql): Promise<Response> {
   if (req.method === "GET") {
-    const user = await getUserFromToken(db, req.headers.get("authorization"));
+    const user = await getUserFromToken(db, req.headers.get("authorization"), env);
     if (!user) return json(req, env, { error: "unauthorized" }, 401);
     return json(req, env, { user });
   }
@@ -71,7 +71,10 @@ export async function handleAuth(req: Request, env: Env, db: Sql): Promise<Respo
     if (!/[A-Za-z]/.test(password)) return json(req, env, { error: "Password must contain at least one letter" }, 400);
     if (!/[0-9]/.test(password)) return json(req, env, { error: "Password must contain at least one number" }, 400);
     const email = emailRaw.toLowerCase();
-    if (!(await verifyBotProtection(env, body.recaptchaToken, "register", clientIp(req))))
+    const settings = await getAppSettings(db);
+    if (settings.registration_enabled === "false")
+      return json(req, env, { error: "Registration is currently closed" }, 403);
+    if (!(await verifyBotProtection(env, body.recaptchaToken, "register", clientIp(req), settings.bot_protection_mode)))
       return json(req, env, { error: "Bot protection failed" }, 400);
     const existing = await db`
       select 1 from users
@@ -81,8 +84,8 @@ export async function handleAuth(req: Request, env: Env, db: Sql): Promise<Respo
     const rows = await db`
       insert into users (email, username, password_hash)
       values (${email}, ${username}, ${await hashPassword(password)})
-      returning id, email, username, display_name, avatar_url, website_url, social_links, created_at`;
-    const user = toPublicUser(rows[0]);
+      returning id, email, username, display_name, avatar_url, website_url, social_links, role, created_at`;
+    const user = toPublicUser(rows[0], env);
     const token = await createSession(db, user.id);
     return json(req, env, { token, user });
   }
@@ -96,21 +99,25 @@ export async function handleAuth(req: Request, env: Env, db: Sql): Promise<Respo
       return json(req, env, { error: password ? "Password too long" : "Password is required" }, 400);
     const email = emailRaw.toLowerCase();
     const ip = clientIp(req);
-    if (!(await verifyBotProtection(env, body.recaptchaToken, "login", ip)))
+    const settings = await getAppSettings(db);
+    if (!(await verifyBotProtection(env, body.recaptchaToken, "login", ip, settings.bot_protection_mode)))
       return json(req, env, { error: "Bot protection failed" }, 400);
     if ((await recentFailureCount(db, email, ip)) >= MAX_FAILURES)
       return json(req, env, { error: "Too many failed attempts — try again in a few minutes" }, 429);
     const rows = await db`
-      select id, email, username, password_hash, display_name, avatar_url, website_url, social_links, created_at
+      select id, email, username, password_hash, display_name, avatar_url, website_url, social_links, role, banned_at, created_at
       from users where lower(email) = ${email} limit 1`;
     const u = rows[0];
     if (!u || !(await verifyPassword(password, u.password_hash))) {
       await recordFailure(db, email, ip);
       return json(req, env, { error: "Invalid email or password" }, 401);
     }
+    if (u.banned_at) {
+      return json(req, env, { error: "This account has been suspended" }, 403);
+    }
     await clearFailures(db, email, ip);
     const token = await createSession(db, u.id);
-    return json(req, env, { token, user: toPublicUser(u) });
+    return json(req, env, { token, user: toPublicUser(u, env) });
   }
 
   return json(req, env, { error: "unknown action" }, 400);

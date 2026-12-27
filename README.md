@@ -14,6 +14,8 @@ PromptForge is a single-page app that walks you through nine guided steps — Vi
 - **Auth** — Register/login with PBKDF2-hashed passwords (WebCrypto) and opaque, hashed-at-rest bearer tokens, protected by Cloudflare Turnstile (Google reCAPTCHA v3 fallback) and server-side login throttling.
 - **Private share links** — Share a read-only view of any idea via an unguessable URL (`#/shared/<token>`).
 - **User profiles** — Display name, avatar, website, and social links (only http(s) URLs are rendered).
+- **Dashboard** — Your templates and ideas in one place: publish/unpublish, delete, likes/uses stats, plus change-password and account deletion.
+- **Admin panel** (admins only) — Overview analytics (signups chart, top content), user management (roles, ban/unban, delete), content moderation (unpublish/delete public items), and runtime settings (registration on/off, bot-protection mode, Turnstile site key) — secrets stay in Worker env, never in the DB.
 - **Import / export** — Download any idea as spec JSON and import it back on another device.
 - **Local-first** — Works entirely offline with localStorage. Set `VITE_API_BASE=/api` to connect the Cloudflare Worker API backed by Neon Postgres.
 

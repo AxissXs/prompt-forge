@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
-import { TURNSTILE_SITE_KEY, USE_TURNSTILE, setTurnstileToken } from "../../services/botProtection";
+import { setTurnstileToken } from "../../services/botProtection";
 import { IS_LOCAL_BACKEND } from "../../services/backend";
 
 /**
  * Cloudflare Turnstile widget (explicit rendering).
  * Loads the Turnstile API once, renders into its container, and stores
- * the resulting token for executeBotToken(). Renders nothing when
- * Turnstile isn't configured (VITE_TURNSTILE_SITE_KEY unset).
+ * the resulting token for executeBotToken(). Renders nothing when no
+ * site key is configured (DB setting or VITE_TURNSTILE_SITE_KEY).
  */
 
 let turnstileLoadPromise: Promise<void> | null = null;
@@ -31,11 +31,11 @@ function loadTurnstile(): Promise<void> {
   return turnstileLoadPromise;
 }
 
-export function TurnstileWidget({ action }: { action: "login" | "register" }) {
+export function TurnstileWidget({ action, siteKey }: { action: "login" | "register"; siteKey: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!USE_TURNSTILE) return;
+    if (!siteKey) return;
     let cancelled = false;
     let widgetId: string | undefined;
     setTurnstileToken(null);
@@ -46,7 +46,7 @@ export function TurnstileWidget({ action }: { action: "login" | "register" }) {
         const g = (window as any).turnstile;
         if (!g?.render) return;
         widgetId = g.render(containerRef.current, {
-          sitekey: TURNSTILE_SITE_KEY,
+          sitekey: siteKey,
           action,
           callback: (token: string) => setTurnstileToken(token),
           "expired-callback": () => setTurnstileToken(null),
@@ -69,8 +69,8 @@ export function TurnstileWidget({ action }: { action: "login" | "register" }) {
         /* widget already gone */
       }
     };
-  }, [action]);
+  }, [action, siteKey]);
 
-  if (!USE_TURNSTILE) return null;
+  if (!siteKey) return null;
   return <div ref={containerRef} className="flex justify-center min-h-[65px]" aria-label="Human verification" />;
 }

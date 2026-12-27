@@ -11,6 +11,8 @@ import { handleExplore } from "./explore";
 import { handleShare } from "./share";
 import { handleProfile } from "./profile";
 import { handleSync, handleLibrary } from "./sync";
+import { handleMe } from "./me";
+import { handleAdmin, handlePublicSettings } from "./admin";
 
 type Handler = (req: Request, env: Env, db: Sql) => Promise<Response>;
 
@@ -21,6 +23,9 @@ const routes: Record<string, Handler> = {
   "/api/profile": handleProfile,
   "/api/sync": handleSync,
   "/api/library": handleLibrary,
+  "/api/me": handleMe,
+  "/api/admin": handleAdmin,
+  "/api/settings": handlePublicSettings,
 };
 
 async function handleHealth(req: Request, env: Env): Promise<Response> {

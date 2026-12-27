@@ -36,6 +36,8 @@ crons = ["0 * * * *"]
 #                         when neither is set verification is disabled —
 #                         check /api/health)
 #   RECAPTCHA_SECRET_KEY  Google reCAPTCHA v3 secret (fallback, optional)
+#   ADMIN_EMAILS          comma-separated emails granted admin on sign-in
+#                         (bootstrap path; or promote via SQL — see DEPLOYMENT.md)
 #
 # Custom domain (optional): add a route below or via the dashboard, e.g.
 # routes = [{ pattern = "promptforge.example.com", custom_domain = true }]

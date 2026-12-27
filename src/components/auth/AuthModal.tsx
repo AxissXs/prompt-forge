@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "../../context/AuthContext";
-import { executeBotToken, USE_TURNSTILE } from "../../services/botProtection";
+import { executeBotToken, ensureBotSettings, getTurnstileSiteKey } from "../../services/botProtection";
 import { TurnstileWidget } from "./Turnstile";
 import { backend, IS_LOCAL_BACKEND } from "../../services/backend";
 import { validateRegister, validateLogin } from "../../utils/validation";
@@ -26,14 +26,24 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<"auth" | "merge">("auth");
   const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [turnstileSiteKey, setTurnstileSiteKey] = useState("");
+  const [registrationOpen, setRegistrationOpen] = useState(true);
 
-  // Start each opening on the auth form with a clean slate.
+  // Start each opening on the auth form with a clean slate, and refresh
+  // runtime settings (Turnstile site key, registration open/closed).
   useEffect(() => {
-    if (open) {
-      setStep("auth");
-      setSessionToken(null);
-      setError("");
-    }
+    if (!open) return;
+    setStep("auth");
+    setSessionToken(null);
+    setError("");
+    let cancelled = false;
+    void ensureBotSettings().then((s) => {
+      if (cancelled) return;
+      setTurnstileSiteKey(getTurnstileSiteKey());
+      setRegistrationOpen(s.registrationEnabled);
+      if (!s.registrationEnabled) setMode("login");
+    });
+    return () => { cancelled = true; };
   }, [open]);
 
   useEffect(() => {
@@ -157,13 +167,18 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
 
                   <div className="px-6">
                     <div className="flex glass-soft rounded-full p-[4px]">
-                      {(["login", "register"] as const).map((m) => (
+                      {(["login", "register"] as const).filter((m) => registrationOpen || m === "login").map((m) => (
                         <button key={m} type="button" onClick={() => { setMode(m); reset(); }}
                           className={`flex-1 px-4 py-[8px] rounded-full text-[13px] font-[600] capitalize transition ${mode === m ? "bg-[#dff3ff] text-[#0d2436]" : "text-[#c5d8f5]"}`}>
                           {m === "login" ? "Sign in" : "Register"}
                         </button>
                       ))}
                     </div>
+                    {!registrationOpen && (
+                      <div className="mt-3 text-[12px] text-[#ffd8a8] bg-amber-500/10 rounded-[10px] px-3 py-2">
+                        Registration is currently closed. Sign in with an existing account.
+                      </div>
+                    )}
                   </div>
 
                   <form
@@ -187,7 +202,7 @@ export function AuthModal({ open, onClose }: { open: boolean; onClose: () => voi
                       aria-label="Password" placeholder="Password"
                       className="w-full rounded-[12px] glass-soft px-4 py-[11px] text-[14px] outline-none text-[#eaf2ff] placeholder-[#8d9ec3] focus:ring-sky" />
 
-                    {USE_TURNSTILE && <TurnstileWidget action={mode} />}
+                    {turnstileSiteKey && <TurnstileWidget action={mode} siteKey={turnstileSiteKey} />}
 
                     {error && <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} className="text-[12.5px] text-[#ff9ba0] bg-red-500/10 rounded-[10px] px-3 py-2">{error}</motion.div>}
 

@@ -1,11 +1,14 @@
-import { IS_LOCAL_BACKEND } from "./backend";
+import { IS_LOCAL_BACKEND, backend } from "./backend";
+import type { PublicSettings } from "../types";
 
 /**
  * Bot protection for auth forms — Cloudflare Turnstile preferred,
  * Google reCAPTCHA v3 as fallback:
- * - Set VITE_TURNSTILE_SITE_KEY to enable Turnstile (the Worker must have
- *   the matching TURNSTILE_SECRET_KEY). The widget token is captured by
- *   <TurnstileWidget> and handed to executeBotToken().
+ * - The Turnstile site key resolves from GET /api/settings (admin-editable
+ *   in the DB) first, then the VITE_TURNSTILE_SITE_KEY build-time env var.
+ *   The Worker must hold the matching TURNSTILE_SECRET_KEY secret.
+ * - `botProtectionMode` from the same endpoint can force a provider or
+ *   disable verification entirely (admin setting; default "auto").
  * - Otherwise invisible reCAPTCHA v3 is executed on demand, using Google's
  *   test site key when VITE_RECAPTCHA_SITE_KEY is unset (demo only).
  * In local/demo mode a blocked script falls back to a demo token so
@@ -14,12 +17,41 @@ import { IS_LOCAL_BACKEND } from "./backend";
 
 const trimEnv = (v: string | undefined) => (v ?? "").trim();
 
-export const TURNSTILE_SITE_KEY = trimEnv(import.meta.env.VITE_TURNSTILE_SITE_KEY);
-export const USE_TURNSTILE = Boolean(TURNSTILE_SITE_KEY);
+const ENV_TURNSTILE_SITE_KEY = trimEnv(import.meta.env.VITE_TURNSTILE_SITE_KEY);
 
-const RECAPTCHA_SITE_KEY =
-  trimEnv(import.meta.env.VITE_RECAPTCHA_SITE_KEY) ||
-  "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"; // Google test key
+const DEFAULT_SETTINGS: PublicSettings = {
+  registrationEnabled: true,
+  botProtectionMode: "auto",
+  turnstileSiteKey: "",
+};
+
+/* ── Runtime settings (fetched once from /api/settings, then cached) ── */
+let cachedSettings: PublicSettings | null = null;
+let settingsInflight: Promise<PublicSettings> | null = null;
+
+/** Load public runtime settings (registration open?, bot mode, site key). */
+export function ensureBotSettings(): Promise<PublicSettings> {
+  if (cachedSettings) return Promise.resolve(cachedSettings);
+  settingsInflight ??= backend
+    .getPublicSettings()
+    .then((s) => {
+      cachedSettings = s;
+      settingsInflight = null;
+      return s;
+    })
+    .catch(() => {
+      // Server unreachable (offline demo, DB down): fall back to env/defaults
+      // for this call, but don't pin the failure — a later call may retry.
+      settingsInflight = null;
+      return DEFAULT_SETTINGS;
+    });
+  return settingsInflight;
+}
+
+/** Effective Turnstile site key: admin-set DB value wins over build-time env. */
+export function getTurnstileSiteKey(): string {
+  return (cachedSettings?.turnstileSiteKey ?? "").trim() || ENV_TURNSTILE_SITE_KEY;
+}
 
 /* ── Turnstile token (set by <TurnstileWidget>'s callback) ── */
 let turnstileToken: string | null = null;
@@ -28,6 +60,10 @@ export function setTurnstileToken(token: string | null): void {
 }
 
 /* ── reCAPTCHA v3 loader ── */
+const RECAPTCHA_SITE_KEY =
+  trimEnv(import.meta.env.VITE_RECAPTCHA_SITE_KEY) ||
+  "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"; // Google test key
+
 let recaptchaPromise: Promise<void> | null = null;
 
 function loadRecaptcha(): Promise<void> {
@@ -62,7 +98,9 @@ async function executeRecaptcha(action: string): Promise<string> {
  * Throws a user-facing Error when verification can't run in remote mode.
  */
 export async function executeBotToken(action: string): Promise<string> {
-  if (USE_TURNSTILE) {
+  const settings = await ensureBotSettings();
+  if (settings.botProtectionMode === "disabled") return "";
+  if (getTurnstileSiteKey() && settings.botProtectionMode !== "recaptcha") {
     if (turnstileToken) return turnstileToken;
     if (IS_LOCAL_BACKEND) return "local-demo";
     throw new Error("Please complete the human check below, then try again");
