@@ -1,23 +1,47 @@
 // GET  /api/profile?username=...  → view a user's public profile (no email)
 // POST /api/profile               → partial update of own profile (auth required,
 //                                   omitted fields are left unchanged, "" clears)
-import { z } from "zod";
 import {
-  Env, Sql, json, getJsonBody, requireUser, toPublicUser, firstIssue, httpUrlSchema,
+  Env, Sql, json, getJsonBody, requireUser, toPublicUser,
+  HttpError, isRecord, httpUrlString,
 } from "./lib";
 
-const updateSchema = z.object({
-  displayName: z.string().trim().max(80).optional(),
-  avatarUrl: z.union([z.literal(""), httpUrlSchema]).optional(),
-  websiteUrl: z.union([z.literal(""), httpUrlSchema]).optional(),
-  socialLinks: z
-    .array(z.object({
-      platform: z.string().trim().min(1).max(40),
-      url: httpUrlSchema,
-    }))
-    .max(10)
-    .optional(),
-});
+interface ProfilePatch {
+  displayName?: string;
+  avatarUrl?: string;
+  websiteUrl?: string;
+  socialLinks?: { platform: string; url: string }[];
+}
+
+/** Validate a profile patch payload by hand (replaces the old Zod schema). */
+function parseProfilePatch(body: Record<string, any>): ProfilePatch {
+  const out: ProfilePatch = {};
+  if (body.displayName !== undefined) {
+    if (typeof body.displayName !== "string") throw new HttpError(400, "displayName must be a string");
+    const v = body.displayName.trim();
+    if (v.length > 80) throw new HttpError(400, "displayName is too long");
+    out.displayName = v;
+  }
+  for (const key of ["avatarUrl", "websiteUrl"] as const) {
+    if (body[key] !== undefined) {
+      if (typeof body[key] !== "string") throw new HttpError(400, `${key} must be a string`);
+      const v = body[key].trim();
+      out[key] = v === "" ? "" : httpUrlString(v, key);
+    }
+  }
+  if (body.socialLinks !== undefined) {
+    if (!Array.isArray(body.socialLinks)) throw new HttpError(400, "socialLinks must be an array");
+    if (body.socialLinks.length > 10) throw new HttpError(400, "socialLinks has too many items");
+    out.socialLinks = body.socialLinks.map((item: any) => {
+      if (!isRecord(item)) throw new HttpError(400, "socialLinks items must be objects");
+      const platform = typeof item.platform === "string" ? item.platform.trim() : "";
+      if (!platform || platform.length > 40) throw new HttpError(400, "socialLinks platform is invalid");
+      if (typeof item.url !== "string") throw new HttpError(400, "socialLinks url must be a string");
+      return { platform, url: httpUrlString(item.url, "socialLinks url") };
+    });
+  }
+  return out;
+}
 
 function publicProfile(row: any) {
   const u = toPublicUser(row);
@@ -49,9 +73,7 @@ export async function handleProfile(req: Request, env: Env, db: Sql): Promise<Re
 
   const user = await requireUser(db, req);
   const body = await getJsonBody(req, 64 * 1024);
-  const parsed = updateSchema.safeParse(body);
-  if (!parsed.success) return json(req, env, { error: firstIssue(parsed.error) }, 400);
-  const v = parsed.data;
+  const v = parseProfilePatch(body);
   const has = (k: "displayName" | "avatarUrl" | "websiteUrl" | "socialLinks") =>
     Object.prototype.hasOwnProperty.call(body, k) && body[k] !== undefined;
   const clearable = (s: string | undefined) => (s ? s : null);

@@ -39,6 +39,7 @@ export const PLACEHOLDER_CATEGORIES: PlaceholderCategory[] = [
       { key: "ageRange", label: "Age Range" },
       { key: "techSavviness", label: "Tech Savviness" },
       { key: "accessibilityNeeds", label: "Accessibility Needs", hint: "comma-separated" },
+      { key: "languages", label: "Languages", hint: "comma-separated ui languages" },
     ],
   },
   {
@@ -52,6 +53,8 @@ export const PLACEHOLDER_CATEGORIES: PlaceholderCategory[] = [
       { key: "typographyVibe", label: "Typography" },
       { key: "themeMode", label: "Theme Mode" },
       { key: "motionPersonality", label: "Motion Personality" },
+      { key: "inspirationUrls", label: "Inspiration URLs" },
+      { key: "logoDirection", label: "Logo / Mark Direction" },
     ],
   },
   {

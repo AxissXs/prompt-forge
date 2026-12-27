@@ -1,15 +1,9 @@
 // POST /api/share  { clientId, name, data }  → create idea + private share link
 // GET  /api/share?token=...                   → resolve a shared idea
-import { z } from "zod";
 import {
-  Env, Sql, json, getJsonBody, requireUser, newToken, firstIssue, projectTypeSchema,
+  Env, Sql, json, getJsonBody, requireUser, newToken,
+  isProjectType, reqString, reqRecord,
 } from "./lib";
-
-const createShareSchema = z.object({
-  clientId: z.string().trim().min(1).max(100),
-  name: z.string().trim().min(1).max(200),
-  data: z.record(z.string(), z.unknown()),
-});
 
 export async function handleShare(req: Request, env: Env, db: Sql): Promise<Response> {
   const url = new URL(req.url);
@@ -33,14 +27,14 @@ export async function handleShare(req: Request, env: Env, db: Sql): Promise<Resp
 
   const user = await requireUser(db, req);
   const body = await getJsonBody(req, 1_000_000);
-  const parsed = createShareSchema.safeParse(body);
-  if (!parsed.success) return json(req, env, { error: firstIssue(parsed.error) }, 400);
-  const { clientId, name, data } = parsed.data;
+  const clientId = reqString(body, "clientId", { max: 100, label: "clientId" });
+  const name = reqString(body, "name", { max: 200, label: "name" });
+  const data = reqRecord(body, "data", "data");
 
   const vision = (data as any)?.vision ?? {};
   const projectName = typeof vision.projectName === "string" && vision.projectName ? vision.projectName : name;
   const oneLiner = typeof vision.oneLiner === "string" ? vision.oneLiner : "";
-  const projectType = projectTypeSchema.safeParse(vision.projectType).success ? vision.projectType : "webapp";
+  const projectType = isProjectType(vision.projectType) ? vision.projectType : "webapp";
 
   // Upsert the owner's idea by client id (an existing public flag is preserved).
   const idea = await db`

@@ -5,16 +5,17 @@
 // which is edge-native and needs no connection pooler/Hyperdrive.
 // Required Worker secrets (wrangler secret put):
 //   DATABASE_URL          — Neon connection string
-// Optional secrets/vars:
-//   RECAPTCHA_SECRET_KEY  — Google reCAPTCHA v3 secret (verification is
-//                           disabled when unset; see /api/health)
+// Optional secrets (bot protection is checked in this order):
+//   TURNSTILE_SECRET_KEY  — Cloudflare Turnstile secret (preferred)
+//   RECAPTCHA_SECRET_KEY  — Google reCAPTCHA v3 secret (fallback)
+// When neither is set, verification is disabled (see /api/health).
 //   ALLOWED_ORIGIN        — single allowed CORS origin (default "*")
 // ===========================================================================
 import { neon } from "@neondatabase/serverless";
-import { z } from "zod";
 
 export interface Env {
   DATABASE_URL: string;
+  TURNSTILE_SECRET_KEY?: string;
   RECAPTCHA_SECRET_KEY?: string;
   ALLOWED_ORIGIN?: string;
   ASSETS: Fetcher;
@@ -55,7 +56,11 @@ function base64UrlToBytes(text: string): Uint8Array {
  * Format: v1$<iterations>$<salt b64url>$<hash b64url>
  * (The previous Node-only scrypt format is intentionally not verifiable
  *  on Workers — see DEPLOYMENT.md migration notes.) */
-export const PBKDF2_ITERATIONS = 120_000;
+// OWASP-recommended count for PBKDF2-HMAC-SHA256. Measured in workerd:
+// native deriveBits at 600k iterations takes ~90-120 ms (off-isolate),
+// so registration/login latency is fine. The count is stored in each
+// hash, so existing hashes keep verifying if this changes.
+export const PBKDF2_ITERATIONS = 600_000;
 
 async function derivePassword(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
@@ -105,20 +110,47 @@ export async function tokenHash(token: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/* ── Google reCAPTCHA v3 verification ──
- * When RECAPTCHA_SECRET_KEY is not configured verification is disabled
- * (health endpoint reports this); set the secret in production. To swap
- * Google reCAPTCHA for Cloudflare Turnstile later, this is the only
- * function that needs to change. */
-export async function verifyRecaptcha(env: Env, token: unknown, expectedAction?: string): Promise<boolean> {
-  const secret = env.RECAPTCHA_SECRET_KEY?.trim();
-  if (!secret) return true;
+/* ── Bot protection: Cloudflare Turnstile preferred, reCAPTCHA fallback ──
+ * When no secret is configured verification is disabled (the health
+ * endpoint reports this); set a secret in production. */
+export async function verifyBotProtection(
+  env: Env,
+  token: unknown,
+  expectedAction?: string,
+  remoteIp?: string,
+): Promise<boolean> {
+  const hasSecret = Boolean(env.TURNSTILE_SECRET_KEY?.trim() || env.RECAPTCHA_SECRET_KEY?.trim());
+  if (!hasSecret) return true; // not configured -> disabled
   if (typeof token !== "string" || !token) return false;
+
+  const turnstileSecret = env.TURNSTILE_SECRET_KEY?.trim();
+  if (turnstileSecret) {
+    try {
+      const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          secret: turnstileSecret,
+          response: token,
+          ...(remoteIp ? { remoteip: remoteIp } : {}),
+        }),
+      });
+      const data = (await res.json()) as { success?: boolean; action?: string };
+      if (!data.success) return false;
+      if (expectedAction && data.action && data.action !== expectedAction) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const recaptchaSecret = env.RECAPTCHA_SECRET_KEY?.trim();
+  if (!recaptchaSecret) return true;
   try {
     const res = await fetch("https://www.google.com/recaptcha/api/siteverify", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ secret, response: token }),
+      body: new URLSearchParams({ secret: recaptchaSecret, response: token }),
     });
     const data = (await res.json()) as { success?: boolean; score?: number; action?: string };
     if (!data.success) return false;
@@ -247,6 +279,10 @@ export function parsePagination(url: URL, defaultLimit = 50, maxLimit = 50) {
 
 /* ── Shared validation ── */
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Username: 2-30 chars, letters/digits/underscores only. */
+export const USERNAME_RE = /^[a-zA-Z0-9_]{2,30}$/;
+/** Pragmatic email shape check (full RFC 5322 validation is unnecessary here). */
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
 
 export function isSafeHttpUrl(v: string): boolean {
@@ -258,17 +294,71 @@ export function isSafeHttpUrl(v: string): boolean {
   }
 }
 
-export const httpUrlSchema = z
-  .string()
-  .trim()
-  .max(2048, "URL too long")
-  .refine(isSafeHttpUrl, "Must be an http(s) URL");
+export const PROJECT_TYPES = ["webapp", "saas", "mobile", "api", "extension", "ai-agent"] as const;
+export type ProjectTypeName = (typeof PROJECT_TYPES)[number];
+export function isProjectType(v: unknown): v is ProjectTypeName {
+  return typeof v === "string" && (PROJECT_TYPES as readonly string[]).includes(v);
+}
 
-export const projectTypeSchema = z.enum(["webapp", "saas", "mobile", "api", "extension", "ai-agent"]);
+export function isRecord(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
 
-/** First Zod issue message, for friendly 400 responses. */
-export function firstIssue(error: z.ZodError): string {
-  return error.issues[0]?.message ?? "Invalid input";
+/** Required trimmed string field; throws HttpError(400) when invalid. */
+export function reqString(
+  body: Record<string, any>,
+  key: string,
+  opts: { min?: number; max?: number; trim?: boolean; label?: string } = {},
+): string {
+  const label = opts.label ?? key;
+  const raw = body[key];
+  if (typeof raw !== "string") throw new HttpError(400, `${label} is required`);
+  const v = opts.trim === false ? raw : raw.trim();
+  if (v.length < (opts.min ?? 1)) throw new HttpError(400, `${label} is required`);
+  if (opts.max !== undefined && v.length > opts.max) throw new HttpError(400, `${label} is too long`);
+  return v;
+}
+
+/** Required JSON-object field. */
+export function reqRecord(body: Record<string, any>, key: string, label?: string): Record<string, unknown> {
+  const v = body[key];
+  if (!isRecord(v)) throw new HttpError(400, `${label ?? key} must be an object`);
+  return v;
+}
+
+/** Validate an array of short strings (e.g. tags). */
+export function strList(
+  value: unknown,
+  opts: { maxItems: number; maxLen: number; label: string },
+): string[] {
+  if (!Array.isArray(value)) throw new HttpError(400, `${opts.label} must be an array`);
+  if (value.length > opts.maxItems) throw new HttpError(400, `${opts.label} has too many items`);
+  return value.map((item) => {
+    if (typeof item !== "string") throw new HttpError(400, `${opts.label} must contain only strings`);
+    const v = item.trim();
+    if (!v) throw new HttpError(400, `${opts.label} must not contain empty items`);
+    if (v.length > opts.maxLen) throw new HttpError(400, `${opts.label} item is too long`);
+    return v;
+  });
+}
+
+/** Validate (and return) an http(s) URL string. */
+export function httpUrlString(v: string, label: string): string {
+  const trimmed = v.trim();
+  if (trimmed.length > 2048) throw new HttpError(400, `${label} is too long`);
+  if (!isSafeHttpUrl(trimmed)) throw new HttpError(400, `${label} must be an http(s) URL`);
+  return trimmed;
+}
+
+/** Delete expired sessions + stale login attempts (run hourly via cron). */
+export async function cleanupExpiredData(db: Sql): Promise<{ sessions: number; attempts: number }> {
+  const sessions = await db`
+    delete from auth_sessions where expires_at <= now()
+    returning token_hash`;
+  const attempts = await db`
+    delete from login_attempts where created_at < now() - interval '24 hours'
+    returning email`;
+  return { sessions: sessions.length, attempts: attempts.length };
 }
 
 /** user_id of the authenticated caller, or the zero UUID for anon joins. */

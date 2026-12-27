@@ -11,7 +11,7 @@ PromptForge is a single-page app that walks you through nine guided steps — Vi
 - **Tech catalog** — Curated picks across frontend, backend, database, auth, AI, storage, and more, with inline recommendations.
 - **Prompt Studio** — Create and manage your own prompt templates with custom placeholders, and publish them to Explore.
 - **Explore** — Browse public templates and ideas published by the community. Like, clone, and import.
-- **Auth** — Register/login with PBKDF2-hashed passwords (WebCrypto) and opaque, hashed-at-rest bearer tokens, protected by Google reCAPTCHA v3 and server-side login throttling.
+- **Auth** — Register/login with PBKDF2-hashed passwords (WebCrypto) and opaque, hashed-at-rest bearer tokens, protected by Cloudflare Turnstile (Google reCAPTCHA v3 fallback) and server-side login throttling.
 - **Private share links** — Share a read-only view of any idea via an unguessable URL (`#/shared/<token>`).
 - **User profiles** — Display name, avatar, website, and social links (only http(s) URLs are rendered).
 - **Import / export** — Download any idea as spec JSON and import it back on another device.
@@ -35,7 +35,7 @@ For full-stack local development (`npm run dev:full`) and production deployment 
 | Frontend | React 19, TypeScript, Vite 7, Tailwind CSS 4, Framer Motion |
 | Backend | Cloudflare Worker (`worker/`) serving the API and static assets |
 | Database | Neon (Postgres) via `@neondatabase/serverless` over HTTP |
-| Auth | PBKDF2-SHA256 (WebCrypto), hashed opaque bearer tokens, reCAPTCHA v3 |
+| Auth | PBKDF2-SHA256 600k iterations (WebCrypto), hashed opaque bearer tokens, Turnstile/reCAPTCHA v3 |
 | Misc | Zod validation (client + server), hashed build assets with security headers/CSP |
 
 ## Project structure

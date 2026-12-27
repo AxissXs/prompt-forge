@@ -39,17 +39,21 @@ all work through that one interface — going live is env configuration only.
 ```bash
 npx wrangler login
 npx wrangler secret put DATABASE_URL          # Neon connection string
-npx wrangler secret put RECAPTCHA_SECRET_KEY  # Google reCAPTCHA v3 secret
+npx wrangler secret put TURNSTILE_SECRET_KEY  # Cloudflare Turnstile secret (preferred)
+npx wrangler secret put RECAPTCHA_SECRET_KEY  # Google reCAPTCHA v3 secret (fallback)
 ```
 
-`RECAPTCHA_SECRET_KEY` is optional: when unset, reCAPTCHA verification is
-disabled (check `GET /api/health` → `"recaptcha": "configured"|"disabled"`).
-Set it in production, together with the matching frontend site key.
+Bot protection: `TURNSTILE_SECRET_KEY` is checked first; if unset,
+`RECAPTCHA_SECRET_KEY` is used instead. Both are optional — when neither
+is set, verification is disabled (see `/api/health`, which reports
+`botProtection: "turnstile" | "recaptcha" | "disabled"`). An hourly cron
+(`scheduled` handler) deletes expired sessions and stale login attempts.
+Set the matching frontend site key too (see §5).
 
 ## 3. Build & deploy
 
 ```bash
-cp .env.example .env   # set VITE_API_BASE=/api and VITE_RECAPTCHA_SITE_KEY
+cp .env.example .env   # set VITE_API_BASE=/api and VITE_TURNSTILE_SITE_KEY
 npm install
 npm run deploy         # typecheck + vite build + wrangler deploy
 ```
@@ -84,7 +88,7 @@ real `DATABASE_URL`, set `VITE_API_BASE=/api` in `.env`, then run
 
 | Route | Purpose |
 | ----- | ------- |
-| `POST /api/auth` | register / login / logout (+ reCAPTCHA verify, login throttling) |
+| `POST /api/auth` | register / login / logout (+ bot-protection verify, login throttling) |
 | `GET  /api/auth` | resolve current user from bearer token |
 | `GET  /api/explore?kind=templates\|ideas` | public listings (paginated, `likedByMe` when signed in) |
 | `GET  /api/explore?kind=idea&id=…` | one full public idea |
@@ -95,7 +99,7 @@ real `DATABASE_URL`, set `VITE_API_BASE=/api` in `.env`, then run
 | `POST /api/profile` | partial profile update (omitted fields unchanged, `""` clears) |
 | `POST /api/sync` | upsert this device's sessions/templates by client id |
 | `GET  /api/library` | which of my items are public (client ids) |
-| `GET  /api/health` | deployment health (db reachable? reCAPTCHA configured?) |
+| `GET  /api/health` | deployment health (db reachable? bot protection configured?) |
 
 Passwords are hashed with **PBKDF2-HMAC-SHA256 (WebCrypto, 120k iterations)**;
 sessions are opaque bearer tokens stored **SHA-256 hashed** at rest.
@@ -123,11 +127,13 @@ and idea like-counters from existing data.
 ```bash
 # Build-time (frontend bundle — public values only)
 VITE_API_BASE=/api                        # same-origin Worker API
-VITE_RECAPTCHA_SITE_KEY=your_site_key     # omit → Google test key (demo)
+VITE_TURNSTILE_SITE_KEY=your_site_key     # Turnstile widget site key (preferred)
+VITE_RECAPTCHA_SITE_KEY=your_site_key     # reCAPTCHA v3 fallback; omit → Google test key (demo)
 
 # Worker secrets (wrangler secret put)
 DATABASE_URL=postgres://...neon.tech/...  # Neon connection string
-RECAPTCHA_SECRET_KEY=your_secret_key      # optional but recommended
+TURNSTILE_SECRET_KEY=your_secret_key      # preferred; checked first when set
+RECAPTCHA_SECRET_KEY=your_secret_key      # fallback when Turnstile is unset
 
 # Worker vars (wrangler.toml [vars])
 ALLOWED_ORIGIN=*                          # CORS allow-list; set to your

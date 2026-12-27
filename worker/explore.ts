@@ -2,32 +2,43 @@
 // GET  /api/explore?kind=idea&id=<uuid>                   → one full public idea
 // POST /api/explore { action: publishTemplate|unpublishTemplate|publishIdea|
 //                     unpublishIdea|like|useTemplate, ... }
-import { z } from "zod";
 import {
   Env, Sql, json, getJsonBody, getUserFromToken, requireUser,
-  parsePagination, callerId, toEpoch, firstIssue, UUID_RE, projectTypeSchema,
+  parsePagination, callerId, toEpoch, UUID_RE, isProjectType, isRecord,
+  reqString, reqRecord, strList, HttpError,
 } from "./lib";
 
-const publishTemplateSchema = z.object({
-  clientId: z.string().trim().min(1).max(100),
-  name: z.string().trim().min(1).max(200),
-  content: z.string().max(100_000),
-  projectType: projectTypeSchema,
-});
+function parsePublishTemplate(body: Record<string, any>) {
+  const clientId = reqString(body, "clientId", { max: 100, label: "clientId" });
+  const name = reqString(body, "name", { max: 200, label: "name" });
+  const contentRaw = body.content;
+  if (typeof contentRaw !== "string") throw new HttpError(400, "content is required");
+  if (contentRaw.length > 100_000) throw new HttpError(400, "content is too long");
+  if (!isProjectType(body.projectType)) throw new HttpError(400, "projectType is invalid");
+  return { clientId, name, content: contentRaw, projectType: body.projectType };
+}
 
-const publishIdeaSchema = z.object({
-  clientId: z.string().trim().min(1).max(100),
-  name: z.string().trim().min(1).max(200),
-  tags: z.array(z.string().trim().min(1).max(40)).max(10).default([]),
-  data: z.record(z.string(), z.unknown()),
-});
+function parsePublishIdea(body: Record<string, any>) {
+  const clientId = reqString(body, "clientId", { max: 100, label: "clientId" });
+  const name = reqString(body, "name", { max: 200, label: "name" });
+  const tags = body.tags === undefined
+    ? []
+    : strList(body.tags, { maxItems: 10, maxLen: 40, label: "tags" });
+  const data = reqRecord(body, "data", "data");
+  return { clientId, name, tags, data };
+}
 
-const clientIdSchema = z.object({ clientId: z.string().trim().min(1).max(100) });
+function parseClientId(body: Record<string, any>) {
+  return { clientId: reqString(body, "clientId", { max: 100, label: "clientId" }) };
+}
 
-const likeSchema = z.object({
-  kind: z.enum(["template", "idea"]),
-  id: z.string().regex(UUID_RE, "invalid id"),
-});
+function parseLike(body: Record<string, any>) {
+  const kind = body.kind;
+  if (kind !== "template" && kind !== "idea") throw new HttpError(400, "kind is invalid");
+  const id = body.id;
+  if (typeof id !== "string" || !UUID_RE.test(id)) throw new HttpError(400, "invalid id");
+  return { kind, id };
+}
 
 /** Derive the denormalized Explore columns from an idea snapshot. */
 function ideaDenorm(data: any, fallbackName: string) {
@@ -35,7 +46,7 @@ function ideaDenorm(data: any, fallbackName: string) {
   return {
     projectName: typeof vision.projectName === "string" && vision.projectName ? vision.projectName : fallbackName,
     oneLiner: typeof vision.oneLiner === "string" ? vision.oneLiner : "",
-    projectType: projectTypeSchema.safeParse(vision.projectType).success ? vision.projectType : "webapp",
+    projectType: isProjectType(vision.projectType) ? vision.projectType : "webapp",
   };
 }
 
@@ -150,9 +161,7 @@ export async function handleExplore(req: Request, env: Env, db: Sql): Promise<Re
   const user = await requireUser(db, req);
 
   if (action === "publishTemplate") {
-    const parsed = publishTemplateSchema.safeParse(body);
-    if (!parsed.success) return json(req, env, { error: firstIssue(parsed.error) }, 400);
-    const { clientId, name, content, projectType } = parsed.data;
+    const { clientId, name, content, projectType } = parsePublishTemplate(body);
     await db`
       insert into templates (user_id, client_id, name, content, project_type, is_public)
       values (${user.id}, ${clientId}, ${name}, ${content}, ${projectType}, true)
@@ -163,16 +172,13 @@ export async function handleExplore(req: Request, env: Env, db: Sql): Promise<Re
   }
 
   if (action === "unpublishTemplate") {
-    const parsed = clientIdSchema.safeParse(body);
-    if (!parsed.success) return json(req, env, { error: firstIssue(parsed.error) }, 400);
-    await db`update templates set is_public = false where user_id = ${user.id} and client_id = ${parsed.data.clientId}`;
+    const { clientId } = parseClientId(body);
+    await db`update templates set is_public = false where user_id = ${user.id} and client_id = ${clientId}`;
     return json(req, env, { ok: true });
   }
 
   if (action === "publishIdea") {
-    const parsed = publishIdeaSchema.safeParse(body);
-    if (!parsed.success) return json(req, env, { error: firstIssue(parsed.error) }, 400);
-    const { clientId, name, tags, data } = parsed.data;
+    const { clientId, name, tags, data } = parsePublishIdea(body);
     const d = ideaDenorm(data, name);
     await db`
       insert into ideas (user_id, client_id, name, data, project_name, one_liner, project_type, tags, is_public)
@@ -186,16 +192,13 @@ export async function handleExplore(req: Request, env: Env, db: Sql): Promise<Re
   }
 
   if (action === "unpublishIdea") {
-    const parsed = clientIdSchema.safeParse(body);
-    if (!parsed.success) return json(req, env, { error: firstIssue(parsed.error) }, 400);
-    await db`update ideas set is_public = false where user_id = ${user.id} and client_id = ${parsed.data.clientId}`;
+    const { clientId } = parseClientId(body);
+    await db`update ideas set is_public = false where user_id = ${user.id} and client_id = ${clientId}`;
     return json(req, env, { ok: true });
   }
 
   if (action === "like") {
-    const parsed = likeSchema.safeParse(body);
-    if (!parsed.success) return json(req, env, { error: firstIssue(parsed.error) }, 400);
-    const { kind, id } = parsed.data;
+    const { kind, id } = parseLike(body);
     // (neon template tags parameterize values, never identifiers — branch literally)
     const found = kind === "template"
       ? await db`select likes from templates where id = ${id} and is_public limit 1`

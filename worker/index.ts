@@ -4,7 +4,7 @@
 // everything else from Static Assets (the Vite build in ./dist).
 // ===========================================================================
 import {
-  Env, Sql, HttpError, createDb, json, preflight,
+  Env, Sql, HttpError, createDb, json, preflight, cleanupExpiredData,
 } from "./lib";
 import { handleAuth } from "./auth";
 import { handleExplore } from "./explore";
@@ -32,10 +32,15 @@ async function handleHealth(req: Request, env: Env): Promise<Response> {
   } catch {
     dbOk = false;
   }
+  const bot = env.TURNSTILE_SECRET_KEY?.trim()
+    ? "turnstile"
+    : env.RECAPTCHA_SECRET_KEY?.trim()
+      ? "recaptcha"
+      : "disabled";
   return json(req, env, {
     ok: dbOk,
     db: dbOk,
-    recaptcha: env.RECAPTCHA_SECRET_KEY ? "configured" : "disabled",
+    botProtection: bot,
     version: "2.0.0",
   }, dbOk ? 200 : 503);
 }
@@ -67,6 +72,17 @@ export default {
       }
       console.error("Unhandled API error:", err);
       return json(req, env, { error: "Internal server error" }, 500);
+    }
+  },
+
+  // Hourly cron (see [triggers] in wrangler.toml): prune expired sessions
+  // and stale login attempts so those tables don't grow unbounded.
+  async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
+    try {
+      const { sessions, attempts } = await cleanupExpiredData(createDb(env));
+      console.log(`cleanup: removed ${sessions} expired sessions, ${attempts} stale login attempts`);
+    } catch (err) {
+      console.error("scheduled cleanup failed:", err);
     }
   },
 };
