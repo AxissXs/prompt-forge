@@ -4,7 +4,7 @@ export type TechCategory = { label: string; opts: TechOption[] };
 export const TECH_CATALOG: Record<string, TechCategory> = {
   frontend: { label: "Frontend Framework", opts: [
     { id: "react", name: "React 19", blurb: "Universal component base", rec: true, tag: "stable" },
-    { id: "nextjs-14", name: "Next.js 14 App Router", blurb: "Fullstack React, RSC", rec: true, tag: "recommended" },
+    { id: "nextjs", name: "Next.js (latest)", blurb: "Fullstack React, RSC", rec: true, tag: "recommended" },
     { id: "remix", name: "Remix", blurb: "Nested routes, web-std", tag: "fast" },
     { id: "sveltekit", name: "SvelteKit", blurb: "Compiler-light runtime" },
     { id: "astro", name: "Astro", blurb: "Islands, content sites" },
@@ -46,6 +46,7 @@ export const TECH_CATALOG: Record<string, TechCategory> = {
     { id: "express", name: "Express", blurb: "Classic" },
     { id: "fastify", name: "Fastify", blurb: "Perf JSON API" },
     { id: "nestjs", name: "NestJS", blurb: "Structured enterprise" },
+    { id: "cloudflare-workers", name: "Cloudflare Workers + Hono", blurb: "Edge-first APIs, zero cold start", tag: "edge" },
   ]},
   database: { label: "Database", opts: [
     { id: "postgres", name: "Postgres", blurb: "Rock-solid relational", rec: true },
@@ -53,9 +54,9 @@ export const TECH_CATALOG: Record<string, TechCategory> = {
     { id: "supabase", name: "Supabase", blurb: "Auth + realtime + storage", rec: true, tag: "all-in-one" },
     { id: "neondb", name: "Neon", blurb: "Serverless Postgres", tag: "branchable" },
     { id: "turso", name: "Turso", blurb: "Edge libSQL" },
+    { id: "cloudflare-d1", name: "Cloudflare D1", blurb: "Edge SQLite, Workers-native", tag: "edge" },
     { id: "drizzle", name: "Drizzle ORM", blurb: "Light, SQL-ish" },
     { id: "mongodb", name: "MongoDB Atlas", blurb: "Doc flexible" },
-    { id: "planetscale", name: "PlanetScale", blurb: "Serverless MySQL" },
   ]},
   auth: { label: "Auth", opts: [
     { id: "authjs", name: "Auth.js", blurb: "NextAuth v5", rec: true },
@@ -77,7 +78,7 @@ export const TECH_CATALOG: Record<string, TechCategory> = {
   ]},
   ai: { label: "AI Layer", opts: [
     { id: "vercel-ai-sdk", name: "Vercel AI SDK", blurb: "Streaming UI primitives", rec: true },
-    { id: "openai", name: "OpenAI", blurb: "GPT-4o models" },
+    { id: "openai", name: "OpenAI", blurb: "GPT / reasoning models" },
     { id: "anthropic", name: "Anthropic Claude", blurb: "Long context" },
     { id: "langchain", name: "LangChain", blurb: "Agent orchestration" },
     { id: "embeddings", name: "pgvector", blurb: "Vector search in PG" },

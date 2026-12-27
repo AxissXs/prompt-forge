@@ -3,7 +3,7 @@ import { classNames } from "../../utils/classNames";
 
 export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
-    <button type="button" onClick={() => onChange(!checked)} className="flex items-center gap-3">
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} className="flex items-center gap-3">
       <div
         className={classNames(
           "w-[52px] h-[30px] rounded-full p-[4px] transition relative border",

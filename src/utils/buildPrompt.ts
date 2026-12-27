@@ -1,4 +1,5 @@
 import type { FormData, ProjectType } from "../types";
+import { normalizeFormData } from "./normalize";
 
 export function sumTech(form: FormData) {
   return Object.values(form.tech).reduce(
@@ -7,8 +8,10 @@ export function sumTech(form: FormData) {
   );
 }
 
-export function buildPrompt(form: FormData, templates: Record<ProjectType, string>): string {
-  const tpl = templates[form.vision.projectType] || templates.webapp;
+export function buildPrompt(input: FormData, templates: Partial<Record<ProjectType, string>>): string {
+  // Repair legacy/partial data first so a missing field can never crash rendering.
+  const form = normalizeFormData(input);
+  const tpl = templates[form.vision.projectType] || templates.webapp || "";
   const fList = form.features.coreFeatures
     .filter((x) => x.title)
     .map((x) => `• ${x.title} [${x.priority}] — ${x.description}`)
@@ -124,6 +127,8 @@ export function buildPrompt(form: FormData, templates: Record<ProjectType, strin
   Object.entries(replaceMap).forEach(([k, v]) => {
     out = out.split(`{{${k}}}`).join(String(v ?? ""));
   });
-  out = out.replace(/\{\{.*?\}\}/g, "");
+  // Unknown placeholders are intentionally left intact: a visible
+  // `{{typo}}` in the generated prompt is far easier to spot and fix
+  // than silently deleted template text.
   return out;
 }

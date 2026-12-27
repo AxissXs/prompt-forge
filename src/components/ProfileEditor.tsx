@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { backend } from "../services/backend";
 import { useAuth } from "../context/AuthContext";
+import { safeAvatarUrl } from "../utils/urls";
 
 type SocialEntry = { platform: string; url: string };
 
@@ -12,7 +13,7 @@ const COMMON_PLATFORMS = [
 ];
 
 export function ProfileEditor({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { user, token, refreshUser } = useAuth();
+  const { user, token, applyUser } = useAuth();
   const [displayName, setDisplayName] = useState(user?.displayName || "");
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || "");
   const [websiteUrl, setWebsiteUrl] = useState(user?.websiteUrl || "");
@@ -32,7 +33,15 @@ export function ProfileEditor({ open, onClose }: { open: boolean; onClose: () =>
     }
   }, [open, user]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
+  const avatarPreview = safeAvatarUrl(avatarUrl);
 
   const addSocial = () => setSocialLinks([...socialLinks, { platform: "", url: "" }]);
 
@@ -49,13 +58,15 @@ export function ProfileEditor({ open, onClose }: { open: boolean; onClose: () =>
     setError("");
     try {
       const filtered = socialLinks.filter((s) => s.platform.trim() && s.url.trim());
-      await backend.updateProfile(token!, {
-        displayName: displayName.trim() || undefined,
-        avatarUrl: avatarUrl.trim() || undefined,
-        websiteUrl: websiteUrl.trim() || undefined,
+      // Send "" (not undefined) for cleared fields so they can be removed;
+      // undefined would mean "leave unchanged".
+      const updated = await backend.updateProfile(token!, {
+        displayName: displayName.trim(),
+        avatarUrl: avatarUrl.trim(),
+        websiteUrl: websiteUrl.trim(),
         socialLinks: filtered,
       });
-      refreshUser();
+      applyUser(updated);
       setSaved(true);
       setTimeout(() => onClose(), 1200);
     } catch (e: any) {
@@ -81,15 +92,15 @@ export function ProfileEditor({ open, onClose }: { open: boolean; onClose: () =>
             <div className="text-[17px] font-[700]">Edit Profile</div>
             <div className="text-[12px] text-[#99afda]">@{user?.username}</div>
           </div>
-          <button onClick={onClose} className="w-8 h-8 rounded-[10px] glass-soft flex items-center justify-center text-[#99afda] hover:text-white text-[16px]">×</button>
+          <button onClick={onClose} aria-label="Close" className="w-8 h-8 rounded-[10px] glass-soft flex items-center justify-center text-[#99afda] hover:text-white text-[16px]">×</button>
         </div>
 
         <div className="px-6 py-5 space-y-4">
           {/* Avatar preview */}
-          {avatarUrl && (
+          {avatarPreview && (
             <div className="flex justify-center mb-2">
               <img
-                src={avatarUrl}
+                src={avatarPreview}
                 alt="avatar"
                 className="w-20 h-20 rounded-full object-cover border-2 border-white/[.15]"
                 onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}

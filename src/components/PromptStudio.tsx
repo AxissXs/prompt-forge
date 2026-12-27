@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useCallback } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { ProjectType, PromptTemplate } from "../types";
 import { DEFAULT_TEMPLATES } from "../constants/templates";
@@ -7,7 +7,9 @@ import { classNames } from "../utils/classNames";
 import { GlassPanel } from "./ui/GlassPanel";
 import { PLACEHOLDER_CATEGORIES, getPlaceholderMeta } from "../utils/placeholders";
 import { useAuth } from "../context/AuthContext";
-import { localPublishTemplate, localUnpublishTemplate, localIsTemplatePublic } from "../services/backend";
+import { backend } from "../services/backend";
+import { copyText } from "../utils/clipboard";
+import { downloadText } from "../utils/download";
 
 type Props = {
   templates: PromptTemplate[];
@@ -21,11 +23,13 @@ const TYPE_LABELS: Record<ProjectType, string> = {
 };
 
 export function PromptStudio({ templates, setTemplates, onRequireAuth }: Props) {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editBuffer, setEditBuffer] = useState("");
   const [isDirty, setIsDirty] = useState(false);
-  const [pubVersion, setPubVersion] = useState(0);
+  const [publishedIds, setPublishedIds] = useState<Set<string>>(new Set());
+  const [pubBusy, setPubBusy] = useState(false);
+  const [pubError, setPubError] = useState("");
   const [copied, setCopied] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameVal, setRenameVal] = useState("");
@@ -50,8 +54,12 @@ export function PromptStudio({ templates, setTemplates, onRequireAuth }: Props) 
   }, [templates, search, filterType]);
 
   // ─── Actions ───
+  const saveTemplate = (id: string, content: string) => {
+    setTemplates((prev) => prev.map((t) => t.id === id ? { ...t, content, updatedAt: Date.now() } : t));
+  };
+
   const selectTemplate = (id: string) => {
-    if (isDirty && selectedId) handleSave();
+    if (isDirty && selectedId) saveTemplate(selectedId, editBuffer);
     const t = templates.find((x) => x.id === id);
     if (t) {
       setSelectedId(id);
@@ -62,7 +70,7 @@ export function PromptStudio({ templates, setTemplates, onRequireAuth }: Props) 
 
   const handleSave = () => {
     if (!selectedId) return;
-    setTemplates((prev) => prev.map((t) => t.id === selectedId ? { ...t, content: editBuffer, updatedAt: Date.now() } : t));
+    saveTemplate(selectedId, editBuffer);
     setIsDirty(false);
   };
 
@@ -91,6 +99,7 @@ export function PromptStudio({ templates, setTemplates, onRequireAuth }: Props) 
   };
 
   const handleDelete = (id: string) => {
+    if (token && publishedIds.has(id)) void backend.unpublishTemplate(token, id).catch(() => {});
     setTemplates((prev) => prev.filter((t) => t.id !== id));
     if (selectedId === id) { setSelectedId(null); setEditBuffer(""); setIsDirty(false); }
   };
@@ -102,20 +111,39 @@ export function PromptStudio({ templates, setTemplates, onRequireAuth }: Props) 
     setIsDirty(true);
   };
 
-  const isPublished = useMemo(() => (selected ? localIsTemplatePublic(selected.id) : false), [selected, pubVersion]);
-  const handleTogglePublish = () => {
+  // Which of my templates are currently public? (works in both backends)
+  useEffect(() => {
+    if (!user || !token) { setPublishedIds(new Set()); return; }
+    let cancelled = false;
+    backend.getMyLibrary(token)
+      .then((lib) => { if (!cancelled) setPublishedIds(new Set(lib.templateClientIds)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [user, token]);
+
+  const isPublished = selected ? publishedIds.has(selected.id) : false;
+  const handleTogglePublish = async () => {
     if (!selected) return;
-    if (!user) { onRequireAuth(); return; }
-    if (isPublished) {
-      localUnpublishTemplate(selected.id);
-    } else {
-      // make sure latest content is saved before publishing
-      const latest = { ...selected, content: editBuffer, updatedAt: Date.now() };
-      setTemplates((prev) => prev.map((t) => t.id === selected.id ? latest : t));
-      setIsDirty(false);
-      localPublishTemplate(latest, user);
+    if (!user || !token) { onRequireAuth(); return; }
+    setPubBusy(true);
+    setPubError("");
+    try {
+      if (isPublished) {
+        await backend.unpublishTemplate(token, selected.id);
+        setPublishedIds((prev) => { const n = new Set(prev); n.delete(selected.id); return n; });
+      } else {
+        // make sure latest content is saved before publishing
+        const latest = { ...selected, content: editBuffer, updatedAt: Date.now() };
+        saveTemplate(selected.id, editBuffer);
+        setIsDirty(false);
+        await backend.publishTemplate(token, latest);
+        setPublishedIds((prev) => new Set(prev).add(selected.id));
+      }
+    } catch (e: any) {
+      setPubError(e?.message || "Publish failed");
+    } finally {
+      setPubBusy(false);
     }
-    setPubVersion((v) => v + 1);
   };
 
   const handleRename = () => {
@@ -125,18 +153,13 @@ export function PromptStudio({ templates, setTemplates, onRequireAuth }: Props) 
   };
 
   const handleCopy = async (text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    if (await copyText(text)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }
   };
 
-  const download = (text: string, name: string) => {
-    const blob = new Blob([text], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = name; a.click();
-    URL.revokeObjectURL(url);
-  };
+  const download = (text: string, name: string) => downloadText(name, text);
 
   // ─── Insert placeholder at cursor ───
   const insertPlaceholder = useCallback((key: string) => {
@@ -321,7 +344,7 @@ export function PromptStudio({ templates, setTemplates, onRequireAuth }: Props) 
                   <button onClick={() => download(editBuffer, `${selected.name.replace(/\s+/g, "-")}.txt`)} className="px-3 py-[7px] rounded-full glass-soft text-[11.5px] text-[#a5d4ff] hover:bg-white/[.06] transition">Download</button>
                   <button onClick={handleDuplicate} className="px-3 py-[7px] rounded-full glass-soft text-[11.5px] text-[#a5d4ff] hover:bg-white/[.06] transition">Duplicate</button>
                   <button onClick={handleResetToDefault} className="px-3 py-[7px] rounded-full glass-soft text-[11.5px] text-[#ffb8ba] hover:bg-red-500/10 transition">Reset</button>
-                  <button onClick={handleTogglePublish}
+                  <button onClick={handleTogglePublish} disabled={pubBusy}
                     className={classNames("px-3 py-[7px] rounded-full text-[11.5px] font-[600] transition border", isPublished ? "bg-[#80ffd0]/15 text-[#80ffd0] border-[#80ffd0]/30" : "glass-soft text-[#ffd8f7] border-transparent hover:bg-white/[.06]")}>
                     {isPublished ? "🌍 Public" : "Publish to Explore"}
                   </button>
@@ -333,6 +356,8 @@ export function PromptStudio({ templates, setTemplates, onRequireAuth }: Props) 
                   </button>
                   <button onClick={() => handleDelete(selected.id)} className="px-3 py-[7px] rounded-full glass-soft text-[11.5px] text-[#ffb8ba] hover:bg-red-500/10 transition">Delete</button>
                 </div>
+
+                {pubError && <div className="text-[12px] text-[#ff9ba0] bg-red-500/10 rounded-[10px] px-3 py-2 mb-3">{pubError}</div>}
 
                 {/* Placeholder insertion toolbar */}
                 <AnimatePresence>

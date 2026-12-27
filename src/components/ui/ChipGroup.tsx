@@ -42,7 +42,7 @@ export function ChipGroup({
             className="px-[12px] py-[7px] rounded-full text-[12.5px] border bg-[#e9f7ff] text-[#0e2837] border-[#bbebff] shadow-[0_4px_18px_rgba(115,198,255,.13)] font-[500] flex items-center gap-1"
           >
             {v}
-            <button type="button" className="opacity-60 hover:opacity-100 ml-1" onClick={() => onChange(value.filter((x) => x !== v))}>×</button>
+            <button type="button" aria-label={`Remove ${v}`} className="opacity-60 hover:opacity-100 ml-1" onClick={() => onChange(value.filter((x) => x !== v))}>×</button>
           </span>
         ))}
         {options.filter((opt) => !value.includes(opt)).map((opt) => (
