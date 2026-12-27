@@ -6,6 +6,7 @@
 import {
   Env, Sql, json, getJsonBody, requireAdmin, toEpoch, UUID_RE, HttpError,
   getAppSettings, setAppSetting, validateSetting, normalizeBotMode, parsePagination,
+  logInvalidId,
 } from "./lib";
 
 /** Public, unauthenticated settings the frontend needs at boot. */
@@ -21,7 +22,7 @@ export async function handlePublicSettings(req: Request, env: Env, db: Sql): Pro
 
 function requireUuid(body: Record<string, any>, key: string): string {
   const v = body[key];
-  if (typeof v !== "string" || !UUID_RE.test(v)) throw new HttpError(400, `invalid ${key}`);
+  if (typeof v !== "string" || !UUID_RE.test(v)) { logInvalidId("admin", `${key}=${v}`); throw new HttpError(400, `invalid ${key}`); }
   return v;
 }
 
@@ -62,13 +63,13 @@ async function handleOverview(req: Request, env: Env, db: Sql): Promise<Response
   const topTemplates = await db`
     select t.id, t.name, t.project_type, t.likes, t.uses, u.username as author
     from templates t join users u on u.id = t.user_id
-    where t.is_public
+    where t.is_public and u.data_opt_out is not true
     order by t.likes desc, t.uses desc
     limit 5`;
   const topIdeas = await db`
     select i.id, i.name, i.project_type, i.likes, u.username as author
     from ideas i join users u on u.id = i.user_id
-    where i.is_public
+    where i.is_public and u.data_opt_out is not true
     order by i.likes desc
     limit 5`;
   return json(req, env, {
@@ -110,7 +111,7 @@ async function handleUsers(req: Request, env: Env, db: Sql, url: URL): Promise<R
   const like = `%${q}%`;
   const rows = q
     ? await db`
-        select u.id, u.email, u.username, u.role, u.banned_at, u.created_at,
+        select u.id, u.email, u.username, u.role, u.banned_at, u.data_opt_out, u.created_at,
           (select count(*)::int from templates t where t.user_id = u.id) as templates_count,
           (select count(*)::int from ideas i where i.user_id = u.id) as ideas_count,
           (coalesce((select sum(likes) from templates where user_id = u.id), 0)
@@ -120,7 +121,7 @@ async function handleUsers(req: Request, env: Env, db: Sql, url: URL): Promise<R
         order by u.created_at desc
         limit ${limit} offset ${offset}`
     : await db`
-        select u.id, u.email, u.username, u.role, u.banned_at, u.created_at,
+        select u.id, u.email, u.username, u.role, u.banned_at, u.data_opt_out, u.created_at,
           (select count(*)::int from templates t where t.user_id = u.id) as templates_count,
           (select count(*)::int from ideas i where i.user_id = u.id) as ideas_count,
           (coalesce((select sum(likes) from templates where user_id = u.id), 0)
@@ -135,6 +136,7 @@ async function handleUsers(req: Request, env: Env, db: Sql, url: URL): Promise<R
       username: r.username,
       role: r.role === "admin" ? "admin" : "user",
       banned: Boolean(r.banned_at),
+      dataOptOut: Boolean(r.data_opt_out),
       createdAt: toEpoch(r.created_at),
       templatesCount: Number(r.templates_count ?? 0),
       ideasCount: Number(r.ideas_count ?? 0),

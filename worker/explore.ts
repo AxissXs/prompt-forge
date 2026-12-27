@@ -6,6 +6,7 @@ import {
   Env, Sql, json, getJsonBody, getUserFromToken, requireUser,
   parsePagination, callerId, toEpoch, UUID_RE, isProjectType, isRecord,
   reqString, reqRecord, strList, HttpError,
+  cacheGet, cacheSet, cacheInvalidatePrefix, logInvalidId,
 } from "./lib";
 
 function parsePublishTemplate(body: Record<string, any>) {
@@ -36,7 +37,7 @@ function parseLike(body: Record<string, any>) {
   const kind = body.kind;
   if (kind !== "template" && kind !== "idea") throw new HttpError(400, "kind is invalid");
   const id = body.id;
-  if (typeof id !== "string" || !UUID_RE.test(id)) throw new HttpError(400, "invalid id");
+  if (typeof id !== "string" || !UUID_RE.test(id)) { logInvalidId("explore.like", id); throw new HttpError(400, "invalid id"); }
   return { kind, id };
 }
 
@@ -96,7 +97,7 @@ export async function handleExplore(req: Request, env: Env, db: Sql): Promise<Re
 
     if (kind === "idea") {
       const id = url.searchParams.get("id") ?? "";
-      if (!UUID_RE.test(id)) return json(req, env, { error: "invalid id" }, 400);
+      if (!UUID_RE.test(id)) { logInvalidId("explore.idea", id); return json(req, env, { error: "invalid id" }, 400); }
       const rows = await db`
         select i.id, i.client_id, i.name, i.data, i.project_name, i.one_liner, i.project_type, i.tags, i.likes,
                i.updated_at, u.id as author_id, u.username as author_name,
@@ -111,6 +112,9 @@ export async function handleExplore(req: Request, env: Env, db: Sql): Promise<Re
     }
 
     if (kind === "templates") {
+      const cacheKey = `explore:templates:${limit}:${offset}:${uid}`;
+      const cached = await cacheGet(env, cacheKey);
+      if (cached) { try { return json(req, env, { items: JSON.parse(cached) }); } catch { /* fall through */ } }
       const rows = await db`
         select t.id, t.client_id, t.name, t.content, t.project_type, t.likes, t.uses, t.updated_at,
                u.id as author_id, u.username as author_name,
@@ -121,10 +125,15 @@ export async function handleExplore(req: Request, env: Env, db: Sql): Promise<Re
         where t.is_public
         order by t.likes desc, t.updated_at desc
         limit ${limit} offset ${offset}`;
-      return json(req, env, { items: rows.map(mapTemplateListRow) });
+      const items = rows.map(mapTemplateListRow);
+      await cacheSet(env, cacheKey, JSON.stringify(items), 60);
+      return json(req, env, { items });
     }
 
     if (kind === "ideas") {
+      const cacheKey = `explore:ideas:${limit}:${offset}:${uid}`;
+      const cached = await cacheGet(env, cacheKey);
+      if (cached) { try { return json(req, env, { items: JSON.parse(cached) }); } catch { /* fall through */ } }
       const rows = await db`
         select i.id, i.client_id, i.name, i.project_name, i.one_liner, i.project_type, i.tags, i.likes,
                i.updated_at, u.id as author_id, u.username as author_name,
@@ -135,7 +144,9 @@ export async function handleExplore(req: Request, env: Env, db: Sql): Promise<Re
         where i.is_public
         order by i.likes desc, i.updated_at desc
         limit ${limit} offset ${offset}`;
-      return json(req, env, { items: rows.map(mapIdeaListRow) });
+      const items = rows.map(mapIdeaListRow);
+      await cacheSet(env, cacheKey, JSON.stringify(items), 60);
+      return json(req, env, { items });
     }
 
     return json(req, env, { error: "unknown kind" }, 400);
@@ -149,12 +160,13 @@ export async function handleExplore(req: Request, env: Env, db: Sql): Promise<Re
   // Usage counting is allowed anonymously; everything else needs auth.
   if (action === "useTemplate") {
     const id = String(body.id ?? "");
-    if (!UUID_RE.test(id)) return json(req, env, { error: "invalid id" }, 400);
+    if (!UUID_RE.test(id)) { logInvalidId("explore.useTemplate", id); return json(req, env, { error: "invalid id" }, 400); }
     const rows = await db`
       update templates set uses = uses + 1
       where id = ${id} and is_public
       returning uses`;
     if (!rows.length) return json(req, env, { error: "not found" }, 404);
+    await cacheInvalidatePrefix(env, "explore:");
     return json(req, env, { ok: true, uses: rows[0].uses });
   }
 
@@ -168,12 +180,14 @@ export async function handleExplore(req: Request, env: Env, db: Sql): Promise<Re
       on conflict (user_id, client_id) do update
         set name = excluded.name, content = excluded.content,
             project_type = excluded.project_type, is_public = true, updated_at = now()`;
+    await cacheInvalidatePrefix(env, "explore:");
     return json(req, env, { ok: true });
   }
 
   if (action === "unpublishTemplate") {
     const { clientId } = parseClientId(body);
     await db`update templates set is_public = false where user_id = ${user.id} and client_id = ${clientId}`;
+    await cacheInvalidatePrefix(env, "explore:");
     return json(req, env, { ok: true });
   }
 
@@ -188,12 +202,14 @@ export async function handleExplore(req: Request, env: Env, db: Sql): Promise<Re
             project_name = excluded.project_name, one_liner = excluded.one_liner,
             project_type = excluded.project_type, tags = excluded.tags,
             is_public = true, updated_at = now()`;
+    await cacheInvalidatePrefix(env, "explore:");
     return json(req, env, { ok: true });
   }
 
   if (action === "unpublishIdea") {
     const { clientId } = parseClientId(body);
     await db`update ideas set is_public = false where user_id = ${user.id} and client_id = ${clientId}`;
+    await cacheInvalidatePrefix(env, "explore:");
     return json(req, env, { ok: true });
   }
 
@@ -214,6 +230,7 @@ export async function handleExplore(req: Request, env: Env, db: Sql): Promise<Re
       const updated = kind === "template"
         ? await db`update templates set likes = likes + 1 where id = ${id} returning likes`
         : await db`update ideas set likes = likes + 1 where id = ${id} returning likes`;
+      await cacheInvalidatePrefix(env, "explore:");
       return json(req, env, { likes: updated[0]?.likes ?? found[0].likes + 1, liked: true });
     }
     return json(req, env, { likes: found[0].likes, liked: true });

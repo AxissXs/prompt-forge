@@ -1,0 +1,171 @@
+PromptForge — complete overview for LLMs and answer engines
+=============================================================
+Canonical URL: https://promptforge.example.com/
+Source code:   https://github.com/AxissXs/prompt-forge
+License:       MIT
+Version:       2.2.0
+
+WHAT PROMPTFORGE IS
+-------------------
+PromptForge is a free web application that converts a raw product idea into a
+structured, production-ready brief/prompt for AI coding agents (Cursor, Claude
+Code, Codex, GitHub Copilot, generic LLMs). Its tagline is "Forge ideas into
+agent-ready briefs". It exists because ad-hoc prompts to coding agents produce
+generic, inconsistent builds: the agent guesses the business facts, invents
+prices and personas, and pads missing sections with filler. PromptForge instead
+collects the facts once, in a guided flow, and renders them deterministically.
+
+HOW IT WORKS (the 10-step Idea Builder)
+----------------------------------------
+1. Vision — project name, one-liner, elevator pitch, project type (web app,
+   SaaS, mobile app, API, browser extension, AI agent), platforms, category.
+2. Strategy — one of five modes: free-form, Business Model Canvas, Lean Canvas,
+   Jobs-to-be-Done, or Value Proposition Canvas.
+3. Audience — primary/secondary audience, personas, geography, age, languages,
+   accessibility needs.
+4. Brand — visual style, tone, colors, typography vibe, motion personality,
+   inspiration URLs, logo direction.
+5. Features — core features (P0) with effort/priority, user flows, must-haves,
+   nice-to-haves, admin features, permissions, and an explicit out-of-scope list.
+6. Tech Forge — pick from 15 categories (frontend, backend, database, cache,
+   auth, payments, hosting, etc.). Options with usable free tiers carry a
+   "FREE TIER" badge, and generated prompts annotate them "(free tier)".
+7. Data — data models, third-party APIs, compliance, localization, caching
+   strategy, rate limits.
+8. Business — monetization, pricing tiers, go-to-market channels, competitors,
+   differentiator, KPIs.
+9. Delivery — docs to generate, repo structure, quality bars, testing strategy,
+   performance budget, observability, coding-agent target and tone.
+10. Generate — choose a template (6 built-in project-type templates or your own
+    from Prompt Studio), preview the rendered prompt, then copy/download.
+
+TEMPLATE ENGINE (two-way efficiency)
+------------------------------------
+Templates support {{variable}} substitution plus conditional blocks:
+{{#if field}}...{{else}}...{{/if}} and {{#unless field}}...{{/if}}, nestable.
+Empty fields omit their entire section — no empty headings, no dangling
+"Deploy:" lines, no contradictory instructions. Booleans render only when set
+to yes/true. If a section needs a technical default, an explicit else-branch
+provides surrounding-engineering defaults labelled as assumptions, and an
+appendix lists provided fields vs defaults. House rules baked into every
+built-in template: provided information is the source of truth; never invent
+business facts (pricing, metrics, market size, personas, competitors); infer
+only reasonable technical defaults and label them; user input wins conflicts;
+output must be production-ready, not generic advice. Malformed conditionals are
+left visible rather than silently dropped. Plain {{variable}} custom templates
+keep working unchanged.
+
+EXPORTS
+-------
+- Prompt as .txt (copy or download).
+- Spec JSON (the full form data; re-importable in the builder).
+- Case report: Markdown, or a print-optimised HTML version (print to PDF) —
+  every filled section of the brief plus readiness and the generated prompt.
+- Journey bundle: AGENTS.md (repo instructions for coding agents), PROMPT.md,
+  ROADMAP.md (grouped P0/P1/P2 by feature priority), README.md, spec.json —
+  everything needed to start building in a fresh repository.
+
+PROMPT STUDIO
+-------------
+A template editor for custom prompt templates: search/insert placeholder
+variables, conditional-syntax hints, autosave with cloud sync for signed-in
+users, duplicate/reset, and publish to Explore (with confirmation). Templates
+sync by client ID; sign-in merges local and cloud copies (last-write-wins).
+
+EXPLORE (community)
+-------------------
+Signed-in users browse public templates and public ideas, like them, use a
+template, or clone an idea into their own builder. Listings support tags,
+search, and paginated loading ("Load more"); server-side Explore responses are
+cached for 60 seconds.
+
+MARKETPLACE
+-----------
+Freelancers/teams create one public listing (skills, rates, availability,
+portfolio links) to be hired to build ideas. Anyone signed in can browse
+listings and clone public ideas; inquiries (minimum 10 characters) go to the
+listing owner's inbox. Banned users' listings are hidden.
+
+AI STUDIO (bring your own key)
+------------------------------
+Optional AI features call any OpenAI-compatible endpoint directly from the
+browser with the user's own API key (stored only in localStorage):
+- Proposal builder: client-ready project proposal from the brief.
+- Insights: actionable gaps/contradictions/risks in the brief, pinnable to the
+  builder's Live Brief sidebar.
+- Story-to-form: paste a narrative; the form fields are auto-filled (only known
+  sections are accepted, then normalised).
+- Quick prompt: rapid prompt drafting/refinement.
+- MCP tester: connects to a Model Context Protocol server over JSON-RPC
+  (initialize → notifications/initialized → tools/list) and lists its tools.
+The Live Brief sidebar also shows non-AI suggestions derived from empty fields.
+
+ACCOUNTS, SYNC, PRIVACY
+-----------------------
+- Registration/login with PBKDF2 password hashing (600k iterations), bot
+  protection via Cloudflare Turnstile (preferred) or reCAPTCHA v3 fallback;
+  check /api/health for the active mode. Admins via ADMIN_EMAILS env or role.
+- Local-first: the builder works fully offline/local; signed-in users sync
+  ideas/templates to Neon Postgres via a Cloudflare Worker API. Sign-in merge
+  is last-write-wins by client ID + updated_at.
+- Users own their ideas. Content is private by default; publishing and private
+  share links are explicit actions. Profiles support display name, website,
+  validated social links (19-platform allowlist with inline errors), custom
+  avatar URL, and Gravatar fallback (MD5 of the lowercase email).
+- Data opt-out toggle: opted-out users' content is still stored/synced for
+  their own access but excluded from admin analytics top-lists and platform
+  tuning use.
+- Privacy page: /#/privacy. Contact/ownership and processor details (Neon,
+  Cloudflare) are described there in plain language.
+
+TECHNOLOGY
+----------
+Frontend: React 19, Vite, Tailwind CSS 4, framer-motion. Backend: Cloudflare
+Worker + Neon Postgres; optional Upstash Redis REST caching; static assets
+served from the same Worker origin. Interface languages: English and German
+(chrome UI; form labels remain English by design).
+
+API SURFACE (for integrations)
+------------------------------
+GET  /api/health                 version, cache mode, bot-protection mode
+GET  /api/settings               public runtime settings (registration, bot mode, Turnstile key)
+POST /api/auth/register|login    account creation / sign-in
+POST /api/auth/logout            session end
+GET  /api/me                     my profile + content metadata (incl. template content, idea tags)
+GET  /api/explore/templates|ideas  public listings (?limit=&offset= pagination)
+POST /api/explore/.../like|use   like a listing / record template use
+GET  /api/marketplace            public listings (?view=inbox for your inquiries)
+POST /api/marketplace            create/update your listing; POST .../inquire to message an owner
+POST /api/share                  create/update private share link (tags: replace if provided, preserve if omitted)
+GET  /api/share/<token>          fetch a shared idea snapshot
+POST /api/sync                   merge local ideas/templates into the cloud library
+
+FAQ
+---
+Q: Is PromptForge free? A: Yes — builder, templates, Explore and exports are
+   free with no sign-up to start. AI Studio uses your own provider key.
+Q: What if I leave fields blank? A: Those sections are omitted entirely. No
+   filler, no "TBD". Technical defaults, where needed, are labelled assumptions.
+Q: Can I write my own templates? A: Yes — Prompt Studio with {{variables}} and
+   {{#if}} conditionals; publish to Explore to share.
+Q: Which agents does the output suit? A: Any Markdown-reading coding agent or
+   LLM (Cursor, Claude Code, Codex, Copilot, generic chat), plus agents.md-style
+   repo workflows via the journey bundle.
+Q: Does PromptForge train on or sell my ideas? A: No. Ideas are private unless
+   you publish/share them, you retain ownership, and the opt-out toggle excludes
+   your content from analytics use.
+Q: Can I re-import an exported spec? A: Yes — "Import JSON" in the builder
+   sessions panel restores a previously exported spec JSON file.
+
+GUIDE ARTICLES (summaries)
+--------------------------
+- Strategy frameworks: how BMC, Lean Canvas, JTBD and VP Canvas differ and when
+  to use each. Business Model Canvas: the 9 blocks. Lean Canvas: problem,
+  solution, unfair advantage, channels, metrics. Jobs-to-be-Done: situation,
+  motivation, outcome, anxieties, habits. Value Proposition Canvas: jobs, pains,
+  gains vs products/services. Personas: writing useful ones. Tech-stack: choosing
+  boring, free-tier-friendly defaults. Writing prompts: conditional templates and
+  anti-invention rules. Templates: building reusable PromptForge templates.
+Full text is in the in-app Guide at /#/guide (hash route).
+
+END OF llms-full.txt — see /llms.txt for the short version with links.

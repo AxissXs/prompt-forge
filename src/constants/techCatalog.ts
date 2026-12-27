@@ -1,4 +1,4 @@
-export type TechOption = { id: string; name: string; blurb: string; tag?: string; rec?: boolean };
+export type TechOption = { id: string; name: string; blurb: string; tag?: string; rec?: boolean; free?: boolean };
 export type TechCategory = { label: string; opts: TechOption[] };
 
 export const TECH_CATALOG: Record<string, TechCategory> = {
@@ -42,33 +42,37 @@ export const TECH_CATALOG: Record<string, TechCategory> = {
   backend: { label: "Backend / API", opts: [
     { id: "nextjs-app-router", name: "Next.js Route Handlers", blurb: "Edge + Node, RSC ready", rec: true },
     { id: "trpc", name: "tRPC", blurb: "E2E typesafe", rec: true, tag: "DX" },
-    { id: "hono", name: "Hono", blurb: "Edge ultra-fast" },
+    { id: "hono", name: "Hono", blurb: "Edge ultra-fast", free: true },
     { id: "express", name: "Express", blurb: "Classic" },
     { id: "fastify", name: "Fastify", blurb: "Perf JSON API" },
     { id: "nestjs", name: "NestJS", blurb: "Structured enterprise" },
-    { id: "cloudflare-workers", name: "Cloudflare Workers + Hono", blurb: "Edge-first APIs, zero cold start", tag: "edge" },
+    { id: "cloudflare-workers", name: "Cloudflare Workers + Hono", blurb: "Edge-first APIs, zero cold start", tag: "edge", free: true },
+    { id: "vercel-functions", name: "Vercel Functions", blurb: "Serverless edge/Node functions", free: true },
+    { id: "netlify-functions", name: "Netlify Functions", blurb: "Serverless functions on Git deploy", free: true },
+    { id: "aws-lambda", name: "AWS Lambda", blurb: "Event-driven serverless compute" },
   ]},
   database: { label: "Database", opts: [
     { id: "postgres", name: "Postgres", blurb: "Rock-solid relational", rec: true },
     { id: "prisma", name: "Prisma ORM", blurb: "Type-safe DB", rec: true },
-    { id: "supabase", name: "Supabase", blurb: "Auth + realtime + storage", rec: true, tag: "all-in-one" },
-    { id: "neondb", name: "Neon", blurb: "Serverless Postgres", tag: "branchable" },
-    { id: "turso", name: "Turso", blurb: "Edge libSQL" },
-    { id: "cloudflare-d1", name: "Cloudflare D1", blurb: "Edge SQLite, Workers-native", tag: "edge" },
+    { id: "supabase", name: "Supabase", blurb: "Auth + realtime + storage", rec: true, tag: "all-in-one", free: true },
+    { id: "neondb", name: "Neon", blurb: "Serverless Postgres", tag: "branchable", free: true },
+    { id: "turso", name: "Turso", blurb: "Edge libSQL", free: true },
+    { id: "cloudflare-d1", name: "Cloudflare D1", blurb: "Edge SQLite, Workers-native", tag: "edge", free: true },
     { id: "drizzle", name: "Drizzle ORM", blurb: "Light, SQL-ish" },
-    { id: "mongodb", name: "MongoDB Atlas", blurb: "Doc flexible" },
+    { id: "mongodb", name: "MongoDB Atlas", blurb: "Doc flexible", free: true },
+    { id: "upstash-redis-db", name: "Upstash Redis (as DB/KV)", blurb: "Serverless Redis over HTTP", free: true },
   ]},
   auth: { label: "Auth", opts: [
-    { id: "authjs", name: "Auth.js", blurb: "NextAuth v5", rec: true },
+    { id: "authjs", name: "Auth.js", blurb: "NextAuth v5", rec: true, free: true },
     { id: "supabase-auth", name: "Supabase Auth", blurb: "Magic link / OAuth" },
-    { id: "clerk", name: "Clerk", blurb: "Drop-in hosted UI", tag: "fastest" },
-    { id: "lucia", name: "Lucia", blurb: "Bare-metal sessions" },
+    { id: "clerk", name: "Clerk", blurb: "Drop-in hosted UI", tag: "fastest", free: true },
+    { id: "lucia", name: "Lucia", blurb: "Bare-metal sessions", free: true },
     { id: "workos", name: "WorkOS", blurb: "SAML / Teams" },
   ]},
   realtime: { label: "Realtime", opts: [
     { id: "supabase-realtime", name: "Supabase Realtime", blurb: "Postgres changes" },
-    { id: "pusher", name: "Pusher", blurb: "SaaS websockets" },
-    { id: "ably", name: "Ably", blurb: "Global pubsub" },
+    { id: "pusher", name: "Pusher", blurb: "SaaS websockets", free: true },
+    { id: "ably", name: "Ably", blurb: "Global pubsub", free: true },
     { id: "partykit", name: "PartyKit", blurb: "Edge collaborative" },
   ]},
   payments: { label: "Payments", opts: [
@@ -84,18 +88,25 @@ export const TECH_CATALOG: Record<string, TechCategory> = {
     { id: "embeddings", name: "pgvector", blurb: "Vector search in PG" },
   ]},
   storage: { label: "Storage / CDN", opts: [
-    { id: "vercel-blob", name: "Vercel Blob", blurb: "Zero config" },
-    { id: "s3", name: "S3 / R2", blurb: "Cloudflare R2 cheap" },
+    { id: "vercel-blob", name: "Vercel Blob", blurb: "Zero config", free: true },
+    { id: "s3", name: "S3 / R2", blurb: "Cloudflare R2 cheap", free: true },
     { id: "uploadthing", name: "UploadThing", blurb: "Type-safe uploads" },
   ]},
   analytics: { label: "Analytics / Obs", opts: [
-    { id: "posthog", name: "PostHog", blurb: "Product + session replay", rec: true },
-    { id: "vercel-analytics", name: "Vercel Analytics", blurb: "Web vitals" },
-    { id: "sentry", name: "Sentry", blurb: "Errors" },
+    { id: "posthog", name: "PostHog", blurb: "Product + session replay", rec: true, free: true },
+    { id: "vercel-analytics", name: "Vercel Analytics", blurb: "Web vitals", free: true },
+    { id: "sentry", name: "Sentry", blurb: "Errors", free: true },
     { id: "mixpanel", name: "Mixpanel", blurb: "Event funnels" },
   ]},
+  cache: { label: "Cache / Queue", opts: [
+    { id: "upstash-redis", name: "Upstash Redis", blurb: "Serverless Redis, REST API", free: true },
+    { id: "cloudflare-kv", name: "Cloudflare KV", blurb: "Edge key-value, Workers-native", free: true },
+    { id: "redis", name: "Redis", blurb: "Self-hosted/shared Redis" },
+    { id: "memcached", name: "Memcached", blurb: "Lightweight in-memory cache" },
+    { id: "cloudflare-queues", name: "Cloudflare Queues", blurb: "Edge async queues", free: true },
+  ]},
   testing: { label: "Testing", opts: [
-    { id: "vitest", name: "Vitest", blurb: "Fast unit", rec: true },
+    { id: "vitest", name: "Vitest", blurb: "Fast unit", rec: true, free: true },
     { id: "playwright", name: "Playwright", blurb: "E2E", rec: true },
     { id: "cypress", name: "Cypress", blurb: "E2E friendly" },
     { id: "rtl", name: "Testing Library", blurb: "Component" },

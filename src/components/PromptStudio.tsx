@@ -7,7 +7,8 @@ import { classNames } from "../utils/classNames";
 import { GlassPanel } from "./ui/GlassPanel";
 import { PLACEHOLDER_CATEGORIES, getPlaceholderMeta } from "../utils/placeholders";
 import { useAuth } from "../context/AuthContext";
-import { backend } from "../services/backend";
+import { backend, IS_LOCAL_BACKEND } from "../services/backend";
+import { ConfirmButton } from "./ui/ConfirmButton";
 import { copyText } from "../utils/clipboard";
 import { downloadText } from "../utils/download";
 
@@ -56,7 +57,28 @@ export function PromptStudio({ templates, setTemplates, onRequireAuth }: Props) 
   // ─── Actions ───
   const saveTemplate = (id: string, content: string) => {
     setTemplates((prev) => prev.map((t) => t.id === id ? { ...t, content, updatedAt: Date.now() } : t));
+    // Cloud sync on save for signed-in users (remote backend only).
+    // Last-write-wins by client id (server upserts + updated_at), matching
+    // the sign-in merge behaviour.
+    if (token && !IS_LOCAL_BACKEND) {
+      const current = templates.find((t) => t.id === id);
+      if (current) {
+        void backend.sync(token, [], [{ ...current, content, updatedAt: Date.now() }]).catch(() => {});
+      }
+    }
   };
+
+  // Autosave while typing (debounced) — the manual Save button remains,
+  // and switching templates still saves immediately.
+  useEffect(() => {
+    if (!selectedId || !isDirty) return;
+    const t = setTimeout(() => {
+      saveTemplate(selectedId, editBuffer);
+      setIsDirty(false);
+    }, 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editBuffer, selectedId, isDirty]);
 
   const selectTemplate = (id: string) => {
     if (isDirty && selectedId) saveTemplate(selectedId, editBuffer);
@@ -344,10 +366,19 @@ export function PromptStudio({ templates, setTemplates, onRequireAuth }: Props) 
                   <button onClick={() => download(editBuffer, `${selected.name.replace(/\s+/g, "-")}.txt`)} className="px-3 py-[7px] rounded-full glass-soft text-[11.5px] text-[#a5d4ff] hover:bg-white/[.06] transition">Download</button>
                   <button onClick={handleDuplicate} className="px-3 py-[7px] rounded-full glass-soft text-[11.5px] text-[#a5d4ff] hover:bg-white/[.06] transition">Duplicate</button>
                   <button onClick={handleResetToDefault} className="px-3 py-[7px] rounded-full glass-soft text-[11.5px] text-[#ffb8ba] hover:bg-red-500/10 transition">Reset</button>
-                  <button onClick={handleTogglePublish} disabled={pubBusy}
-                    className={classNames("px-3 py-[7px] rounded-full text-[11.5px] font-[600] transition border", isPublished ? "bg-[#80ffd0]/15 text-[#80ffd0] border-[#80ffd0]/30" : "glass-soft text-[#ffd8f7] border-transparent hover:bg-white/[.06]")}>
-                    {isPublished ? "🌍 Public" : "Publish to Explore"}
-                  </button>
+                  {isPublished ? (
+                    <button onClick={() => void handleTogglePublish()} disabled={pubBusy}
+                      className="px-3 py-[7px] rounded-full text-[11.5px] font-[600] transition border bg-[#80ffd0]/15 text-[#80ffd0] border-[#80ffd0]/30">
+                      🌍 Public — click to unpublish
+                    </button>
+                  ) : (
+                    <ConfirmButton
+                      label="Publish to Explore" confirmLabel="Confirm publish?"
+                      disabled={pubBusy}
+                      onConfirm={() => void handleTogglePublish()}
+                      className="px-3 py-[7px] rounded-full text-[11.5px] font-[600] transition border glass-soft text-[#ffd8f7] hover:bg-white/[.06] disabled:opacity-40"
+                    />
+                  )}
                   <div className="flex-1" />
                   <button onClick={() => setShowPlaceholderBar((v) => !v)}
                     className={classNames("px-3 py-[7px] rounded-full text-[11.5px] font-[500] transition border", showPlaceholderBar ? "bg-[#d4eaff]/10 text-[#a5d4ff] border-[#a5d4ff]/30" : "glass-soft text-[#7d91bc] border-transparent")}
@@ -369,6 +400,9 @@ export function PromptStudio({ templates, setTemplates, onRequireAuth }: Props) 
                       className="overflow-hidden mb-3"
                     >
                       <div className="glass-soft rounded-[14px] p-3">
+                        <div className="mb-2 text-[11px] leading-relaxed text-[#8ea5cf]">
+                          Tip: wrap sections in <code className="text-[#ffd8f7]">{"{{#if field}}…{{/if}}"}</code> (or <code className="text-[#ffd8f7]">{"{{else}}"}</code> / <code className="text-[#ffd8f7]">{"{{#unless field}}"}</code>) so empty fields omit their section entirely. See the <a href="#/guide/templates" className="text-[#8ecbff] hover:underline">template guide</a>.
+                        </div>
                         <div className="relative mb-2">
                           <input value={phSearch} onChange={(e) => setPhSearch(e.target.value)}
                             placeholder="Search variables (e.g. color, tech, audience)…"

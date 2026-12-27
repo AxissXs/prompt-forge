@@ -24,6 +24,10 @@ export interface Env {
   RECAPTCHA_SECRET_KEY?: string;
   ADMIN_EMAILS?: string;
   ALLOWED_ORIGIN?: string;
+  // Optional Upstash Redis (REST) for the Explore cache. When unset, an
+  // in-memory per-isolate cache is used instead (see cache helpers below).
+  UPSTASH_REDIS_REST_URL?: string;
+  UPSTASH_REDIS_REST_TOKEN?: string;
   ASSETS: Fetcher;
 }
 
@@ -240,6 +244,7 @@ export function toPublicUser(row: any, env?: Env) {
     avatarUrl: row.avatar_url ?? undefined,
     websiteUrl: row.website_url ?? undefined,
     socialLinks: Array.isArray(row.social_links) ? row.social_links : [],
+    dataOptOut: row.data_opt_out === true || row.dataOptOut === true,
     createdAt: toEpoch(row.created_at),
   };
 }
@@ -251,7 +256,7 @@ export async function getUserFromToken(db: Sql, authHeader?: string | null, env?
   if (!token) return null;
   const hash = await tokenHash(token);
   const rows = await db`
-    select u.id, u.email, u.username, u.display_name, u.avatar_url, u.website_url, u.social_links, u.role, u.banned_at, u.created_at
+    select u.id, u.email, u.username, u.display_name, u.avatar_url, u.website_url, u.social_links, u.data_opt_out, u.role, u.banned_at, u.created_at
     from auth_sessions s
     join users u on u.id = s.user_id
     where s.token_hash = ${hash} and s.expires_at > now()
@@ -468,6 +473,57 @@ export function httpUrlString(v: string, label: string): string {
   return trimmed;
 }
 
+/** Known social platforms and the hosts their profile URLs must live on.
+ *  Mirrors src/utils/socialLinks.ts — keep the two in sync. */
+export const SOCIAL_PLATFORMS: Record<string, { label: string; domains: string[] }> = {
+  github: { label: "GitHub", domains: ["github.com"] },
+  gitlab: { label: "GitLab", domains: ["gitlab.com"] },
+  twitter: { label: "Twitter / X", domains: ["twitter.com", "x.com"] },
+  linkedin: { label: "LinkedIn", domains: ["linkedin.com"] },
+  youtube: { label: "YouTube", domains: ["youtube.com", "youtu.be"] },
+  twitch: { label: "Twitch", domains: ["twitch.tv"] },
+  mastodon: { label: "Mastodon", domains: ["mastodon.social", "mastodon.online", "fosstodon.org"] },
+  bluesky: { label: "Bluesky", domains: ["bsky.app"] },
+  threads: { label: "Threads", domains: ["threads.net"] },
+  instagram: { label: "Instagram", domains: ["instagram.com"] },
+  tiktok: { label: "TikTok", domains: ["tiktok.com"] },
+  dribbble: { label: "Dribbble", domains: ["dribbble.com"] },
+  behance: { label: "Behance", domains: ["behance.net"] },
+  medium: { label: "Medium", domains: ["medium.com"] },
+  devto: { label: "dev.to", domains: ["dev.to"] },
+  hashnode: { label: "Hashnode", domains: ["hashnode.com", "hashnode.dev"] },
+  substack: { label: "Substack", domains: ["substack.com"] },
+  codepen: { label: "CodePen", domains: ["codepen.io"] },
+  stackoverflow: { label: "Stack Overflow", domains: ["stackoverflow.com"] },
+};
+
+export function normalizePlatformId(raw: unknown): string {
+  const v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (v === "x") return "twitter";
+  if (v === "dev.to") return "devto";
+  return v;
+}
+
+/**
+ * Validate one social link: platform must be known (no free text) and the
+ * URL must be http(s) on that platform's host. Throws HttpError(400) with a
+ * user-facing message otherwise. Returns the normalized {platform, url}.
+ */
+export function validateSocialLink(platform: unknown, url: unknown): { platform: string; url: string } {
+  const id = normalizePlatformId(platform);
+  if (!id) throw new HttpError(400, "Choose a platform for each social link");
+  const meta = SOCIAL_PLATFORMS[id];
+  if (!meta) throw new HttpError(400, `Unknown social platform: ${id}`);
+  if (typeof url !== "string" || !url.trim()) throw new HttpError(400, "Enter the profile URL for each social link");
+  const clean = httpUrlString(url, "socialLinks url");
+  let host = "";
+  try { host = new URL(clean).hostname.toLowerCase(); } catch { throw new HttpError(400, "socialLinks url must be a valid URL"); }
+  if (!meta.domains.some((d) => host === d || host.endsWith("." + d))) {
+    throw new HttpError(400, `${clean} is not a ${meta.label} URL (expected ${meta.domains.join(" or ")})`);
+  }
+  return { platform: id, url: clean };
+}
+
 /** Delete expired sessions + stale login attempts (run hourly via cron). */
 export async function cleanupExpiredData(db: Sql): Promise<{ sessions: number; attempts: number }> {
   const sessions = await db`
@@ -482,4 +538,67 @@ export async function cleanupExpiredData(db: Sql): Promise<{ sessions: number; a
 /** user_id of the authenticated caller, or the zero UUID for anon joins. */
 export function callerId(user: { id: string } | null): string {
   return user?.id ?? ZERO_UUID;
+}
+
+/* ── Cache layer (Explore listings): Upstash Redis REST when configured,
+ *    otherwise an in-memory per-isolate cache. Either way entries carry a
+ *    short TTL and are invalidated on publish/unpublish/like/use. ── */
+const memCache = new Map<string, { value: string; expires: number }>();
+
+function upstashConfig(env: Env): { url: string; token: string } | null {
+  const url = env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, "");
+  const token = env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  return url && token ? { url, token } : null;
+}
+
+export async function cacheGet(env: Env, key: string): Promise<string | null> {
+  const hit = memCache.get(key);
+  if (hit) {
+    if (hit.expires > Date.now()) return hit.value;
+    memCache.delete(key);
+  }
+  const up = upstashConfig(env);
+  if (!up) return null;
+  try {
+    const res = await fetch(`${up.url}/get/${encodeURIComponent(key)}`, {
+      headers: { authorization: `Bearer ${up.token}` },
+    });
+    const data = (await res.json().catch(() => null)) as { result?: unknown } | null;
+    return typeof data?.result === "string" ? data.result : null;
+  } catch {
+    return null; // cache is best-effort — a miss just falls through to the DB
+  }
+}
+
+export async function cacheSet(env: Env, key: string, value: string, ttlSeconds = 60): Promise<void> {
+  memCache.set(key, { value, expires: Date.now() + ttlSeconds * 1000 });
+  const up = upstashConfig(env);
+  if (!up) return;
+  try {
+    await fetch(`${up.url}/set/${encodeURIComponent(key)}/${encodeURIComponent(value)}/ex/${ttlSeconds}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${up.token}` },
+    });
+  } catch { /* best-effort */ }
+}
+
+/** Drop every cached key with the given prefix (walks known in-memory keys). */
+export async function cacheInvalidatePrefix(env: Env, prefix: string): Promise<void> {
+  const keys = [...memCache.keys()].filter((k) => k.startsWith(prefix));
+  for (const k of keys) memCache.delete(k);
+  const up = upstashConfig(env);
+  if (!up) return;
+  for (const k of keys) {
+    try {
+      await fetch(`${up.url}/del/${encodeURIComponent(k)}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${up.token}` },
+      });
+    } catch { /* best-effort */ }
+  }
+}
+
+/** Log a rejected client-supplied identifier (abuse forensics; S-004). */
+export function logInvalidId(context: string, detail: unknown): void {
+  console.warn(`[invalid-id] ${context}: ${String(detail ?? "").slice(0, 120)}`);
 }

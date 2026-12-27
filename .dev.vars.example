@@ -6,3 +6,5 @@ DATABASE_URL=postgres://user:password@ep-xxx.aws.neon.tech/neondb?sslmode=requir
 TURNSTILE_SECRET_KEY=
 RECAPTCHA_SECRET_KEY=
 ALLOWED_ORIGIN=http://localhost:5173
+# Optional: comma-separated emails granted the admin role on sign-in
+# ADMIN_EMAILS=you@example.com

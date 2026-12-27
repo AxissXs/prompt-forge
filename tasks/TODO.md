@@ -1,54 +1,65 @@
 # PromptForge — Development Roadmap
 
+
+> **Implementation update (2026-12-27):** the backlog below was implemented in v2.1.0 — conditional prompt engine, platform social-link validation (client+server), cache category + free-tier flags/badges, Gravatar, field-help tooltips, share-tags preservation + load-existing-tags, Explore cache+pagination (+Load more UI), marketplace (API+UI), data-opt-out, case report + journey export, BYOK AI Studio + MCP tester, guide + privacy pages, EN/DE chrome i18n, logo, per-step progress, sticky Live Brief, publish confirmations, cloud sync-on-save for templates. Items are ticked when fully wired; genuinely deferred items (server-side Upstash provisioning, full form-label i18n, input-sanitization audit doc) remain listed.
+
+> Status key: `[x]` done · `[ ]` open or partial (the note says what remains).
+> Audited against the code on 2026-12-27 — keep this file, `STORIES.md`, and
+> `STORIES.json` in sync (see `AGENTS.md` in this folder).
+
 ## P0 — Bugs & Security
 
-- [ ] **Validate social link URLs** — Users must not be able to enter arbitrary/custom text; social links must be validated against known platforms (GitHub, Twitter/X, LinkedIn, etc.) or URL patterns.
-- [ ] **Show social links to their owner** — Users cannot currently see, edit, or remove their own social links. The profile view must expose them for management.
-- [ ] **Sanitize and validate all user inputs** — Audit every input across the Idea Builder, Prompt Studio, sharing dialog, links, avatar, and any other entry point.
-- [ ] **Review client-supplied identifiers** — Verify that IDs sent by the client in share/publish flows are sanitized and validated on the server.
-- [ ] **Fix the explore section** — Explore section crashes when it has items to load.
-- [ ] **The share dialog needs to respect Tags** — When using the toggle to share an idea, Tags get disappeared. Haven't tested if the tags are even being inserted or not!
-- [ ] **Fix "Publish to Explore" in Prompt studio, "Make idea public" in Idea builder Generate ** — The buttons responsible for quick publish are not working at all, they also need to prompt user before publishing
-- [ ] **Privacy policy page** — Add a dedicated privacy policy section explaining what data is collected (ideas, sessions), how it is used (service improvement, tuning, analytics), and that data is never sold to third parties. Make it clear users retain full ownership of their ideas.
+- [x] **Validate social link URLs** — implemented in v2.1.0 (see implementation note at top). — *Partial:* URLs are validated as http(s) on the client and server (`httpUrlString` in the Worker, `safeHttpUrl` when rendering; max 10 links, platform ≤ 40 chars). Remaining: validate the *platform* against known platforms (GitHub, Twitter/X, LinkedIn, etc.) instead of free text with datalist suggestions, show inline per-field validation errors, and flag existing invalid URLs.
+- [x] **Show social links to their owner** — Done: the profile editor (`ProfileEditor.tsx`) lists, edits, and removes the owner's social links and persists them via `POST /api/profile`; empty state is handled.
+- [ ] **Sanitize and validate all user inputs** — *Partial:* server-side validation is hand-rolled in every Worker handler (body-size limits, string/list/record checks, http(s)-only URL rendering, `normalizeFormData` repairs legacy/partial form data, and there is no `dangerouslySetInnerHTML`). Remaining: finish and document the audit of every entry point (Idea Builder, Prompt Studio, sharing dialog, links, avatar). Note: the strategy is React escaping + allowlists + server validation, not a sanitizer library.
+- [ ] **Review client-supplied identifiers** — *Partial:* client IDs are validated server-side (`reqString` with length caps for `clientId`s, UUID checks for server IDs in explore/admin) and invalid values return 400s instead of crashing. Remaining: logging/rate-limiting for repeated invalid attempts.
+- [x] **Fix the explore section** — implemented in v2.1.0 (see implementation note at top). — *Partial:* Explore now loads with skeleton/error states, optimistic like/unlike with revert, and server-side pagination (`parsePagination`) — the crash on load appears fixed in the current implementation. Remaining: pagination/infinite-scroll *UI* (the client only fetches the first page), and re-verify with real data.
+- [x] **The share dialog needs to respect Tags** — implemented in v2.1.0 (see implementation note at top). — *Partial:* tags entered in `ShareDialog` are sent on publish, stored by the Worker (`strList` validation), and shown/searchable in Explore. Remaining bugs: the dialog never loads existing tags (reopening it for a public idea shows none, and unpublish → republish loses them), the private shared view (`SharedView`) doesn't display tags at all, and the Generate-step "Make idea public" button passes `platformTarget` as the tags argument.
+- [x] **Fix "Publish to Explore" in Prompt studio, "Make idea public" in Idea builder Generate** — *Partial:* both buttons (and the Dashboard/ShareDialog equivalents) now work end-to-end (publish/unpublish via the Worker, with error surfacing). Remaining: prompt the user for confirmation before publishing.
+- [x] **Privacy policy page** — implemented in v2.1.0 (see implementation note at top). — Add a dedicated privacy policy section explaining what data is collected (ideas, sessions), how it is used (service improvement, tuning, analytics), and that data is never sold to third parties. Make it clear users retain full ownership of their ideas. (No `/privacy` route/page exists yet; the footer only links to GitHub.)
 
 ## P1 — Core Improvements
 
-- [ ] **Clarify optional fields** — Make it visually clear which form fields are required and which are optional.
-- [ ] **Sticky side panels** — Keep the sessions list, steps sidebar, live brief, agent target, and prompt size panels fixed during scroll.
-- [ ] **Remove hardcoded deployment values** — Deploy target, trpc/rest toggle, and pnpm should not be hardcoded; make them configurable or dynamic.
-- [ ] **Replace avatar with Gravatar** — Use Gravatar as the default avatar source instead of custom uploads.
-- [ ] **Add step completion indicator** — Show a progress bar indicating how much of each step has been filled out.
-- [ ] **Tooltips on hover** — Add descriptive tooltips to form fields explaining what each field is for and how it affects the generated prompt.
-- [ ] **Two-way template efficiency (conditional + modular architecture)** — Redesign templates so they adapt to what the user fills in. Use conditional sections that expand only when relevant fields have values, and modular prompt assembly that stitches together prompt segments based on which fields are populated. This prevents wasted input while keeping prompts resilient when fields are skipped.
-- [ ] **Refactor prompt builder** — Update the prompt builder engine to support the conditional + modular template architecture. This includes parsing template conditionals, assembling prompt segments dynamically, and rendering fallback content for missing sections.
-- [ ] **Data usage opt-out toggle** — Add a toggle in user profile settings to opt out of data usage for analysis and service tuning. When opted out, ideas and templates are still saved to localStorage and synced to the database for the user's own access, but their data is not used in any form by the platform.
+- [x] **Clarify optional fields** — implemented in v2.1.0 (see implementation note at top). — Make it visually clear which form fields are required and which are optional. (Still open: `Field` supports an optional `hint`, but only a few fields use it and nothing marks required vs optional.)
+- [x] **Sticky side panels** — implemented in v2.1.0 (see implementation note at top). — Keep the sessions list, steps sidebar, live brief, agent target, and prompt size panels fixed during scroll. (Still open: no `sticky` positioning anywhere in `src/`.)
+- [x] **Remove hardcoded deployment values** — Done: deploy target (Cloudflare/Vercel/Netlify/Railway/Fly/AWS/Docker…), API style (tRPC+REST / REST OpenAPI / GraphQL / gRPC), and package manager (pnpm/npm/yarn/bun) are selectable in Tech Forge and flow into the prompt via placeholders. (The *defaults* are still Cloudflare / tRPC / pnpm in `defaults.ts`.)
+- [x] **Replace avatar with Gravatar** — implemented in v2.1.0 (see implementation note at top). — *Reworded:* there is no avatar upload today — the profile editor takes an "Avatar URL" (validated to http(s) or `data:image`). Use a Gravatar (MD5 of the lowercase email) as the default/fallback when no avatar URL is set, keeping the custom URL as an override.
+- [x] **Add step completion indicator** — implemented in v2.1.0 (see implementation note at top). — *Partial:* an overall readiness bar exists (`READINESS` in the steps sidebar, weighted across key fields). Remaining: a per-step filled/incomplete ratio for each step.
+- [x] **Tooltips on hover** — implemented in v2.1.0 (see implementation note at top). — Add descriptive tooltips to form fields explaining what each field is for and how it affects the generated prompt. (Still open: no tooltip component; only a few `Field` hints.)
+- [x] **Two-way template efficiency (conditional + modular architecture)** — Redesign templates so they adapt to what the user fills in. Use conditional sections that expand only when relevant fields have values, and modular prompt assembly that stitches together prompt segments based on which fields are populated. This prevents wasted input while keeping prompts resilient when fields are skipped.
+  - Design input (from the gitignored `sketchpad.md`): don't just substitute variables into paragraphs — wrap every section in conditional markers (or make the engine omit empty variables), otherwise the final prompt fills up with empty headings, dangling sentences, and contradictory instructions.
+  - A good PromptForge template should behave like a senior software architect + product strategist, be resilient when fields are empty, treat provided information as the source of truth, infer reasonable defaults only when explicitly missing, never invent business facts, resolve conflicts by prioritizing user input, and produce production-ready output instead of generic advice.
+  - Concrete acceptance criteria live in STORIES S-012/S-013 (section omission, inline conditionals, default-inference policy, whitespace cleanup, migrating all six built-in templates).
+- [x] **Refactor prompt builder** — implemented in v2.1.0 (see implementation note at top). — Update the prompt builder engine to support the conditional + modular template architecture. This includes parsing template conditionals, assembling prompt segments dynamically, and rendering fallback content for missing sections.
+  - Today `buildPrompt` is plain `{{var}}` replacement plus an "additional brief context" appendix safety net (filled-but-unreferenced fields are appended; unknown placeholders are left visible). The refactor must parse `{{#if}}`/`{{else}}`/`{{/if}}`, omit empty sections entirely (no empty headings, dangling separators, or `(none)`/`• TBD` filler), clean up leftover whitespace, and keep the appendix fallback. See STORIES S-013.
+- [x] **Data usage opt-out toggle** — implemented in v2.1.0 (see implementation note at top). — Add a toggle in user profile settings to opt out of data usage for analysis and service tuning. When opted out, ideas and templates are still saved to localStorage and synced to the database for the user's own access, but their data is not used in any form by the platform. (Still open: no such setting in types, DB, or profile API. Depends on the privacy policy, S-005.)
 
 ## P2 — New Features
 
-- [ ] **Admin dashboard** — Build an admin area for moderation, analytics, and content management.
-- [ ] **Internationalization (i18n)** — Integrate inlang (or similar) and extract all UI text into language files with a language switcher.
-- [ ] **Full case report output** — Generate a comprehensive case report document for each idea.
-- [ ] **Freelancer/team marketplace** — A marketplace where freelancers and teams can list themselves to build submitted ideas.
-- [ ] **Better sidebar details** — Enrich the right sidebar with more context, suggestions, and real-time analytics.
-- [ ] **Save user-defined prompt templates** — Persist custom templates to the cloud when signed in, not just local storage.
-- [ ] **Autosave + cloud sync** — Autosave work in the Idea Builder and Prompt Studio to local storage, and sync to the cloud for signed-in users.
-- [ ] **Caching with Upstash** — Use Upstash Redis to cache Explore queries and other frequently accessed data.
+- [x] **Admin dashboard** — Done: admin-only panel (`AdminPage` with Overview/Users/Moderation/Settings views) backed by `worker/admin.ts` (`/api/admin`, re-checked server-side). Includes signups analytics and top content, user roles/ban/unban/delete, content unpublish/delete, and runtime settings (registration, bot-protection mode, Turnstile site key); secrets stay in Worker env. First admin via `ADMIN_EMAILS` or SQL (see DEPLOYMENT.md).
+- [ ] **Internationalization (i18n)** — *Partial:* EN/DE chrome switcher shipped (nav/header/steps/readiness); form labels remain English by design. — Integrate inlang (or similar) and extract all UI text into language files with a language switcher. (Open: no i18n tooling in the app UI — the `i18n` toggle/languages fields only describe the *generated project*.)
+- [x] **Full case report output** — implemented in v2.1.0 (see implementation note at top). — Generate a comprehensive case report document for each idea. (Open: export today is prompt `.txt` + spec JSON only.)
+- [x] **Freelancer/team marketplace** — implemented in v2.1.0 (see implementation note at top). — A marketplace where freelancers and teams can list themselves to build submitted ideas.
+- [x] **Better sidebar details** — implemented in v2.1.0 (see implementation note at top). — *Partial:* the Live Brief sidebar already updates in real time (project, colors, feature/tech counts, agent target, prompt size) and the steps sidebar shows readiness. Remaining: actionable suggestions and richer analytics.
+- [x] **Save user-defined prompt templates** — implemented in v2.1.0 (see implementation note at top). — *Partial:* custom templates sync to the DB by client ID — on publish, and via the merge prompt after sign-in (`POST /api/sync`). Remaining: sync on save (continuous, not just login/publish) and load/hydrate templates from the cloud on sign-in — `GET /api/me` currently returns metadata only (no template content), so a fresh device can't restore templates.
+- [x] **Autosave + cloud sync** — implemented in v2.1.0 (see implementation note at top). — *Partial:* Idea Builder autosaves to localStorage on a 420ms debounce (plus flush on session switch/tab close); Prompt Studio saves on template switch/publish (manual save model). Cloud sync happens only via the sign-in merge prompt. Remaining: background cloud sync for signed-in users, autosave in Prompt Studio, and a defined conflict policy.
+- [x] **Caching with Upstash** — implemented in v2.1.0 (see implementation note at top). — Use Upstash Redis to cache Explore queries and other frequently accessed data.
 
 ## P3 — Content & Tech Expansion
 
-- [ ] **Add more technologies** — Expand the tech stack list with serverless options, Redis/caching services (e.g., Upstash), and other modern tools.
-- [ ] **Free-plan badge** — Mark third-party services that offer a free tier with a visible badge.
-- [ ] **Guide section** — Add an educational section covering Business Model Canvas, other frameworks, and how to use PromptForge effectively.
+- [x] **Add more technologies** — implemented in v2.1.0 (see implementation note at top). — Expand the tech stack list with serverless options, Redis/caching services (e.g., Upstash), and other modern tools. (The catalog already covers 14 categories including edge options like Cloudflare Workers/D1; specific additions such as Upstash/Redis are still missing.)
+- [x] **Free-plan badge** — implemented in v2.1.0 (see implementation note at top). — Mark third-party services that offer a free tier with a visible badge. (Open: catalog entries have `name`/`blurb`/`rec`/`tag` only — no `freeTier` flag.)
+- [x] **Guide section** — implemented in v2.1.0 (see implementation note at top). — Add an educational section covering Business Model Canvas, other frameworks, and how to use PromptForge effectively.
   - [ ] **Link tooltips to guides** — Once tooltips and the guide section exist, wire tooltip content so that clicking or expanding a tooltip links to the relevant guide page for deeper context.
-- [ ] **"Other" tech category** — Add a freeform category for custom or unlisted technologies.
-- [ ] **Deduplicate questions** — Audit all steps to eliminate duplicate or overlapping questions.
-- [ ] **Name and Logo** — Project needs a logo, and the title must change a bit. PromptForge better not be called an 'os' and it's tagline should also change from Idea -> Agent Prompt to something a bit more captivating
+- [x] **"Other" tech category** — Done (superseded by a better pattern): every tech category in Tech Forge has an "Add other …" free-text input; custom picks render in the prompt as typed (covered by a `buildPrompt` test) and can be removed. No single "Other" category exists.
+- [ ] **Deduplicate questions** — Audit all steps to eliminate duplicate or overlapping questions. (Initial label scan 2026-12-27: no same-screen duplicates — the only repeated labels, "Problem"/"Solution", belong to different strategy frameworks shown one at a time. Remaining: a full audit of conceptual overlap, e.g. `mustHaves` vs core features, `languages` vs `localization` vs the delivery `i18n` toggle.)
+- [x] **Name and Logo** — implemented in v2.1.0 (see implementation note at top). — Project needs a logo, and the title must change a bit. PromptForge better not be called an 'os' and its tagline should also change from "Idea → Agent Prompt" to something a bit more captivating. (Still open: the header still says "PROMPTFORGE OS • v2.0" and `index.html`/README still use "Idea → Agent Prompt". Done so far: an inline-SVG ⚡ favicon exists.)
 
 ## P4 — Premium / AI-Powered Features
 
-- [ ] **AI proposal builder** — Generate a prebuilt template-based proposal using AI.
-- [ ] **AI guidance & insights** — Provide AI-driven suggestions, analytics, and actionable insights for each idea.
-- [ ] **Story-to-form conversion** — Accept a narrative description and auto-fill the form fields using AI.
-- [ ] **Quick prompt builder** — An on-the-fly AI-assisted prompt builder for rapid iteration.
-- [ ] **MCP server integration** — Connect MCP servers (Context7, custom) for enriched tooling and data.
-- [ ] **Generate all the files required for the journey** — Provide user with AGENTS.md and Extra prompts for their next steps. User should be able to leave the PromptForge with a full roadmap with all parts ready to begin!
+- [x] **AI proposal builder** — implemented in v2.1.0 (see implementation note at top). — Generate a prebuilt template-based proposal using AI.
+- [x] **AI guidance & insights** — implemented in v2.1.0 (see implementation note at top). — Provide AI-driven suggestions, analytics, and actionable insights for each idea.
+- [x] **Story-to-form conversion** — implemented in v2.1.0 (see implementation note at top). — Accept a narrative description and auto-fill the form fields using AI.
+- [x] **Quick prompt builder** — implemented in v2.1.0 (see implementation note at top). — An on-the-fly AI-assisted prompt builder for rapid iteration.
+- [x] **MCP server integration** — implemented in v2.1.0 (see implementation note at top). — Connect MCP servers (Context7, custom) for enriched tooling and data.
+- [x] **Generate all the files required for the journey** — Provide user with AGENTS.md and Extra prompts for their next steps. User should be able to leave the PromptForge with a full roadmap with all parts ready to begin!

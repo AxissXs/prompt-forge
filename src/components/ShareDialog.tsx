@@ -21,9 +21,21 @@ export function ShareDialog({ open, onClose, session, token }: {
     setError("");
     if (!open || !session || !token) return;
     let cancelled = false;
-    backend.getMyLibrary(token)
-      .then((lib) => { if (!cancelled) setIsPublic(lib.ideaClientIds.includes(session.id)); })
-      .catch(() => { if (!cancelled) setIsPublic(false); });
+    // Load public state AND existing tags so reopening the dialog (or
+    // toggling public off/on) never loses the idea's tags.
+    backend.getMyContent(token)
+      .then((mine) => {
+        if (cancelled) return;
+        const row = mine.ideas.find((i) => i.clientId === session.id);
+        setIsPublic(Boolean(row?.isPublic));
+        setTags(row?.tags ?? []);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        backend.getMyLibrary(token)
+          .then((lib) => { if (!cancelled) setIsPublic(lib.ideaClientIds.includes(session.id)); })
+          .catch(() => { if (!cancelled) setIsPublic(false); });
+      });
     return () => { cancelled = true; };
   }, [session, open, token]);
 
@@ -55,12 +67,25 @@ export function ShareDialog({ open, onClose, session, token }: {
     }
   };
 
+  const saveTags = async () => {
+    if (!token || !isPublic) return;
+    setBusy(true);
+    setError("");
+    try {
+      await backend.publishIdea(token, session, tags);
+    } catch (e: any) {
+      setError(e?.message || "Could not save tags");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const makeLink = async () => {
     if (!token) return;
     setBusy(true);
     setError("");
     try {
-      const shareToken = await backend.createShareLink(token, session);
+      const shareToken = await backend.createShareLink(token, session, tags);
       setShareUrl(`${location.origin}${location.pathname}#/shared/${shareToken}`);
     } catch (e: any) {
       setError(e?.message || "Could not create the share link");
@@ -127,9 +152,8 @@ export function ShareDialog({ open, onClose, session, token }: {
                       className={`w-[22px] h-[22px] rounded-full ${isPublic ? "bg-[#0c3730] ml-[22px]" : "bg-[#b9d2f5]"}`} />
                   </button>
                 </div>
-                {!isPublic && (
-                  <div className="mt-3">
-                    <div className="text-[11px] text-[#8ea5cf] mb-1">Tags (help others find it)</div>
+                <div className="mt-3">
+                    <div className="text-[11px] text-[#8ea5cf] mb-1">Tags (help others find it on Explore)</div>
                     <div className="flex gap-2 mb-2">
                       <input value={tagInput} onChange={(e) => setTagInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTag(); } }}
                         placeholder="Add a tag…" aria-label="New tag" maxLength={40}
@@ -143,8 +167,12 @@ export function ShareDialog({ open, onClose, session, token }: {
                         </span>
                       ))}
                     </div>
+                    {isPublic && (
+                      <button onClick={saveTags} disabled={busy} className="mt-2 px-3 py-[7px] rounded-full glass-soft text-[12px] font-[600] hover:bg-white/[.06] disabled:opacity-50">
+                        Save tags to public listing
+                      </button>
+                    )}
                   </div>
-                )}
                 {isPublic && <div className="mt-2 text-[12px] text-[#80ffd0]">✓ This idea is live on Explore.</div>}
               </div>
 

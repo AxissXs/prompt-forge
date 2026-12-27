@@ -13,6 +13,7 @@ import { handleProfile } from "./profile";
 import { handleSync, handleLibrary } from "./sync";
 import { handleMe } from "./me";
 import { handleAdmin, handlePublicSettings } from "./admin";
+import { handleMarketplace } from "./marketplace";
 
 type Handler = (req: Request, env: Env, db: Sql) => Promise<Response>;
 
@@ -26,6 +27,7 @@ const routes: Record<string, Handler> = {
   "/api/me": handleMe,
   "/api/admin": handleAdmin,
   "/api/settings": handlePublicSettings,
+  "/api/marketplace": handleMarketplace,
 };
 
 async function handleHealth(req: Request, env: Env): Promise<Response> {
@@ -46,7 +48,8 @@ async function handleHealth(req: Request, env: Env): Promise<Response> {
     ok: dbOk,
     db: dbOk,
     botProtection: bot,
-    version: "2.0.0",
+    cache: env.UPSTASH_REDIS_REST_URL?.trim() && env.UPSTASH_REDIS_REST_TOKEN?.trim() ? "upstash" : "memory",
+    version: "2.2.0",
   }, dbOk ? 200 : 503);
 }
 

@@ -91,6 +91,7 @@ export type FormData = {
     payments: string[];
     ai: string[];
     storage: string[];
+    cache: string[];
     analytics: string[];
     testing: string[];
     deployTarget: string;
@@ -181,6 +182,8 @@ export type User = {
   avatarUrl?: string;
   websiteUrl?: string;
   socialLinks?: SocialLink[];
+  /** Opt-out from data use for analytics/tuning (data still saved for the user). */
+  dataOptOut?: boolean;
   createdAt: number;
 };
 
@@ -201,10 +204,13 @@ export type PublicSettings = {
 export type MyTemplateRow = {
   id: string; clientId: string; name: string; projectType: ProjectType;
   isPublic: boolean; likes: number; uses: number; updatedAt: number;
+  /** Full template content (for cloud→device hydration). */
+  content?: string;
 };
 export type MyIdeaRow = {
   id: string; clientId: string; name: string; projectName: string;
   projectType: ProjectType; isPublic: boolean; likes: number; updatedAt: number;
+  tags?: string[];
 };
 export type MyContent = {
   stats: {
@@ -228,7 +234,7 @@ export type AdminOverview = {
 };
 export type AdminUserRow = {
   id: string; email: string; username: string; role: "user" | "admin";
-  banned: boolean; createdAt: number;
+  banned: boolean; dataOptOut?: boolean; createdAt: number;
   templatesCount: number; ideasCount: number; likesReceived: number;
 };
 export type AdminContentRow = {
@@ -292,6 +298,7 @@ export type SharedIdea = {
   name: string;
   data: FormData;
   ownerName: string;
+  tags?: string[];
 };
 
 /** Public profile of any user, as returned by GET /api/profile. */
@@ -309,4 +316,30 @@ export type PublicProfile = {
 export type MyLibrary = {
   templateClientIds: string[];
   ideaClientIds: string[];
+};
+
+/* ─── Marketplace ─── */
+export type MarketplaceListing = {
+  id: string;
+  userId: string;
+  username: string;
+  displayName?: string;
+  title: string;
+  bio: string;
+  skills: string[];
+  rate?: string;
+  availability: string;
+  websiteUrl?: string;
+  socialLinks?: SocialLink[];
+  createdAt: number;
+};
+
+export type MarketplaceInquiry = {
+  id: string;
+  listingId: string;
+  listingTitle?: string;
+  fromUsername: string;
+  message: string;
+  contact?: string;
+  createdAt: number;
 };

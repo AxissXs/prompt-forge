@@ -1,0 +1,16 @@
+{
+  "name": "PromptForge — Forge ideas into agent-ready briefs",
+  "short_name": "PromptForge",
+  "description": "Turn a raw product idea into a structured coding-agent prompt: strategy, features, tech stack and conditional templates.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0a0d18",
+  "theme_color": "#0a0d18",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/og-image.png", "sizes": "1200x630", "type": "image/png", "purpose": "any" }
+  ]
+}

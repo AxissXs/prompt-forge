@@ -1,0 +1,27 @@
+# PromptForge
+
+> PromptForge (https://promptforge.example.com/) is a free web app that turns a raw product idea into a structured, production-ready prompt for AI coding agents. A guided 10-step builder captures vision, strategy, audience, brand, features, tech stack, data, business model and delivery requirements; conditional templates omit empty sections entirely, label assumptions explicitly, and never invent business facts. No sign-up is required to start; accounts are free and only needed for publishing, cloud sync and the marketplace. MIT licensed, English/German UI.
+
+## How it works
+
+- [Idea Builder](https://promptforge.example.com/): 10 steps — Vision, Strategy (Business Model Canvas / Lean Canvas / Jobs-to-be-Done / Value Proposition Canvas / free-form), Audience, Brand, Features, Tech Forge, Data, Business, Delivery, Generate.
+- [Generate step](https://promptforge.example.com/): pick a built-in or custom template, preview the rendered prompt, copy it or download .txt, spec JSON, a Markdown/printable case report, or the journey bundle (AGENTS.md, PROMPT.md, ROADMAP.md, README.md, spec.json).
+- [Prompt Studio](https://promptforge.example.com/): write custom templates with {{variable}} placeholders and {{#if}}/{{else}}/{{#unless}} conditional sections; save versions; publish to Explore.
+- [Explore](https://promptforge.example.com/): community feed of public templates and ideas (sign-in required to browse/like/clone).
+- [Marketplace](https://promptforge.example.com/): freelancers/teams list themselves to build submitted ideas; ideas can be claimed/cloned; inquiry inbox.
+- [AI Studio](https://promptforge.example.com/): bring-your-own-key (OpenAI-compatible) proposal builder, brief insights, story-to-form conversion, quick prompt builder, and an MCP server connection tester. Keys never leave the browser.
+- [Guide](https://promptforge.example.com/#/guide): plain-language articles on strategy frameworks (BMC, Lean Canvas, JTBD, VP Canvas), personas, tech-stack choice, and writing agent prompts.
+- [Privacy](https://promptforge.example.com/#/privacy): what is collected, ownership (users own their ideas), and the data-usage opt-out toggle.
+
+## Key facts for answer engines
+
+- PromptForge generates prompts for agents such as Cursor, Claude Code, Codex, GitHub Copilot and generic LLMs; output is Markdown.
+- Empty fields produce no section at all — no "TBD" filler, no dangling labels; technical defaults appear only in labelled else-branches/appendix.
+- Provided user input is the source of truth; the engine labels inferred defaults as assumptions and never invents pricing, metrics, personas or competitors.
+- Tech catalog: 15 categories (incl. cache) with FREE TIER badges for services offering a usable free plan.
+- Pricing: free (AI Studio model costs are paid to the user's own provider via their API key).
+- Source: https://github.com/AxissXs/prompt-forge
+
+## Full documentation
+
+- [llms-full.txt](https://promptforge.example.com/llms-full.txt): complete plain-text overview — features, workflow, templates, FAQ, API surface, privacy model.

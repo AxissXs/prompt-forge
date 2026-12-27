@@ -32,6 +32,15 @@ import { freshFormData, normalizeFormData } from "./utils/normalize";
 import { copyText } from "./utils/clipboard";
 import { downloadText } from "./utils/download";
 import { safeAvatarUrl } from "./utils/urls";
+import { gravatarUrl } from "./utils/md5";
+import { buildCaseReport, buildCaseReportHtml } from "./utils/report";
+import { createTranslator, loadLang, saveLang, type Lang } from "./i18n";
+import { PrivacyPage } from "./components/PrivacyPage";
+import { GuidePage } from "./components/GuidePage";
+import { Marketplace } from "./components/Marketplace";
+import { AIStudio } from "./components/AIStudio";
+import { Logo } from "./components/ui/Logo";
+import { ConfirmButton } from "./components/ui/ConfirmButton";
 import type { PublicTemplate, PublicIdea } from "./types";
 
 /* ===========================
@@ -48,16 +57,47 @@ function builtInTemplates(): PromptTemplate[] {
   }));
 }
 
-type View = "builder" | "studio" | "explore" | "dashboard" | "admin";
+type View = "builder" | "studio" | "explore" | "dashboard" | "admin" | "marketplace" | "ai";
+
+/** Top-nav button with a shared-layout active pill (framer-motion). */
+function NavButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={classNames(
+        "relative px-4 py-[8px] rounded-full text-[13px] font-[600] transition-colors duration-200 flex items-center gap-1",
+        active ? "text-[#0d2436]" : "text-[#c5d8f5] hover:text-white",
+      )}
+    >
+      {active && (
+        <motion.span
+          layoutId="nav-pill"
+          className="absolute inset-0 rounded-full bg-[#dff3ff] shadow-[0_0_18px_rgba(140,205,255,.22)]"
+          transition={{ type: "spring", stiffness: 420, damping: 34 }}
+        />
+      )}
+      <span className="relative z-10 flex items-center gap-1">{children}</span>
+    </button>
+  );
+}
 
 export default function App() {
   const { user, token, logout } = useAuth();
   const [view, setView] = useState<View>("builder");
+  useEffect(() => { window.scrollTo({ top: 0, behavior: "smooth" }); }, [view]);
   const [authOpen, setAuthOpen] = useState(false);
   const [profileEditorOpen, setProfileEditorOpen] = useState(false);
   const [profileUsername, setProfileUsername] = useState<string | null>(null);
   const [shareSession, setShareSession] = useState<Session | null>(null);
   const [sharedToken, setSharedToken] = useState<string | null>(null);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [guideSlug, setGuideSlug] = useState<string | null>(null);
+  const [lang, setLangState] = useState<Lang>(() => loadLang());
+  const t = useMemo(() => createTranslator(lang), [lang]);
+  const setLang = (l: Lang) => { setLangState(l); saveLang(l); };
+  const [ideaTags, setIdeaTags] = useState<string[]>([]);
   const [sessions, setSessions] = useLocalStorage<Session[]>(
     "promptforge_sessions_v3",
     [],
@@ -202,16 +242,16 @@ export default function App() {
 
   // ─── steps ───
   const steps = [
-    { id: "vision", label: "Vision", sub: "Name • platform • pitch" },
-    { id: "strategy", label: "Strategy", sub: "Framework-driven why" },
-    { id: "audience", label: "Audience", sub: "Personas & markets" },
-    { id: "brand", label: "Brand", sub: "Tone • palette • motion" },
-    { id: "features", label: "Features", sub: "Scope & flows" },
-    { id: "tech", label: "Tech Forge", sub: "Stack picker" },
-    { id: "data", label: "Data", sub: "Models • APIs • trust" },
-    { id: "business", label: "Business", sub: "Monetization • GTM" },
-    { id: "delivery", label: "Delivery", sub: "Docs • quality • meta" },
-    { id: "generate", label: "Generate", sub: "Template → prompt" },
+    { id: "vision", label: t("steps.vision"), sub: "Name • platform • pitch" },
+    { id: "strategy", label: t("steps.strategy"), sub: "Framework-driven why" },
+    { id: "audience", label: t("steps.audience"), sub: "Personas & markets" },
+    { id: "brand", label: t("steps.brand"), sub: "Tone • palette • motion" },
+    { id: "features", label: t("steps.features"), sub: "Scope & flows" },
+    { id: "tech", label: t("steps.tech"), sub: "Stack picker" },
+    { id: "data", label: t("steps.data"), sub: "Models • APIs • trust" },
+    { id: "business", label: t("steps.business"), sub: "Monetization • GTM" },
+    { id: "delivery", label: t("steps.delivery"), sub: "Docs • quality • meta" },
+    { id: "generate", label: t("steps.generate"), sub: "Template → prompt" },
   ];
 
   // ─── completion ───
@@ -231,6 +271,37 @@ export default function App() {
     if (form.data.dataModels) s += 7;
     if (form.meta.extraInstructions) s += 5;
     return Math.min(100, s);
+  }, [form]);
+
+  // Per-step completion (filled-field ratio per builder step).
+  const stepProgress = useMemo(() => {
+    const str = (v: string) => v.trim().length > 0;
+    const pct = (checks: boolean[]) =>
+      checks.length ? Math.round((checks.filter(Boolean).length / checks.length) * 100) : 0;
+    const s = form.strategy;
+    const strategyChecks =
+      s.inputMode === "lean"
+        ? [s.lean_problem, s.lean_solution, s.lean_uvp, s.lean_unfair, s.lean_channels, s.lean_metrics, s.lean_cost, s.lean_revenue].map(str)
+        : s.inputMode === "bmc"
+          ? [s.bmc_partners, s.bmc_activities, s.bmc_resources, s.bmc_value, s.bmc_relationships, s.bmc_channels, s.bmc_segments, s.bmc_cost, s.bmc_revenue].map(str)
+          : s.inputMode === "jtbd"
+            ? [s.jtbd_situation, s.jtbd_motivation, s.jtbd_outcome, s.jtbd_anxieties, s.jtbd_habits].map(str)
+            : s.inputMode === "vp"
+              ? [s.vp_jobs, s.vp_pains, s.vp_gains].map(str)
+              : [s.problem, s.solution, s.goal, s.successMetrics].map(str);
+    const techCats = Object.values(form.tech).filter((v): v is string[] => Array.isArray(v));
+    return [
+      pct([str(form.vision.projectName), str(form.vision.oneLiner), str(form.vision.elevatorPitch), str(form.vision.appCategory), str(form.vision.tagline), form.vision.platformTarget.length > 0]),
+      pct(strategyChecks),
+      pct([str(form.audience.primaryAudience), str(form.audience.secondaryAudience), form.audience.personas.length > 0, str(form.audience.geo), str(form.audience.ageRange), form.audience.languages.length > 0, form.audience.accessibilityNeeds.length > 0]),
+      pct([str(form.brand.visualStyle), form.brand.brandTone.length > 0, str(form.brand.typographyVibe), str(form.brand.motionPersonality), str(form.brand.inspirationUrls), str(form.brand.logoDirection)]),
+      pct([form.features.coreFeatures.some((f) => str(f.title)), str(form.features.userFlows), form.features.mustHaves.length > 0, form.features.niceToHaves.length > 0, str(form.features.outOfScope), form.features.adminFeatures.length > 0, str(form.features.permissions)]),
+      pct(techCats.map((a) => a.length > 0)),
+      pct([str(form.data.dataModels), form.data.thirdPartyApis.length > 0, form.data.compliance.length > 0, form.data.localization.length > 0, str(form.data.cachingStrategy), str(form.data.rateLimits)]),
+      pct([form.business.monetization.length > 0, str(form.business.pricingTiers), form.business.gtmChannels.length > 0, str(form.business.competitors), str(form.business.differentiator), str(form.business.businessModel), str(form.business.tractionHypothesis), form.business.kpis.length > 0]),
+      pct([form.delivery.docs.length > 0, str(form.delivery.repoStructure), form.delivery.qualityBars.length > 0, str(form.delivery.testingStrategy), str(form.delivery.performanceBudget), form.delivery.observability.length > 0, str(form.meta.extraInstructions)]),
+      0,
+    ];
   }, [form]);
 
   // ─── session actions ───
@@ -348,12 +419,24 @@ export default function App() {
   useEffect(() => {
     if (!user || !token || !activeId) {
       setIdeaPublic(false);
+      setIdeaTags([]);
       return;
     }
     let cancelled = false;
-    backend.getMyLibrary(token)
-      .then((lib) => { if (!cancelled) setIdeaPublic(lib.ideaClientIds.includes(activeId)); })
-      .catch(() => {});
+    // Load public state AND the idea's tags (for the Generate quick-publish).
+    backend.getMyContent(token)
+      .then((mine) => {
+        if (cancelled) return;
+        const row = mine.ideas.find((i) => i.clientId === activeId);
+        setIdeaPublic(Boolean(row?.isPublic));
+        setIdeaTags(row?.tags ?? []);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        backend.getMyLibrary(token)
+          .then((lib) => { if (!cancelled) setIdeaPublic(lib.ideaClientIds.includes(activeId)); })
+          .catch(() => {});
+      });
     return () => { cancelled = true; };
   }, [user, token, activeId]);
 
@@ -370,7 +453,9 @@ export default function App() {
         await backend.unpublishIdea(token, activeSession.id);
         setIdeaPublic(false);
       } else {
-        await backend.publishIdea(token, { ...activeSession, data: form }, form.vision.platformTarget);
+        // Tags are the user's idea tags — NOT platformTarget (a prior bug
+        // published platform badges as tags).
+        await backend.publishIdea(token, { ...activeSession, data: form }, ideaTags);
         setIdeaPublic(true);
       }
     } catch (e: any) {
@@ -408,6 +493,10 @@ export default function App() {
     const parse = () => {
       const m = location.hash.match(/^#\/shared\/(.+)$/);
       setSharedToken(m ? m[1] : null);
+      setPrivacyOpen(location.hash === "#/privacy");
+      const g = location.hash.match(/^#\/guide(?:\/(.+))?$/);
+      setGuideOpen(Boolean(g));
+      setGuideSlug(g?.[1] ?? null);
     };
     parse();
     window.addEventListener("hashchange", parse);
@@ -601,6 +690,32 @@ export default function App() {
           >
             Export spec JSON
           </button>
+          <button
+            onClick={() =>
+              download(
+                buildCaseReport(form, livePrompt),
+                `${form.vision.projectName || "case"}.md`,
+              )
+            }
+            className="px-4 py-[10px] rounded-full glass-soft text-[13px] text-[#a5d4ff] hover:bg-white/[.06]"
+          >
+            Case report (.md)
+          </button>
+          <button
+            onClick={() => {
+              const html = buildCaseReportHtml(form, livePrompt);
+              const w = window.open("", "_blank");
+              if (w) {
+                w.document.write(html);
+                w.document.close();
+              } else {
+                download(html, `${form.vision.projectName || "case"}.html`);
+              }
+            }}
+            className="px-4 py-[10px] rounded-full glass-soft text-[13px] text-[#a5d4ff] hover:bg-white/[.06]"
+          >
+            Case report (print/PDF)
+          </button>
           <div className="flex-1" />
           <button
             onClick={() => {
@@ -611,18 +726,22 @@ export default function App() {
           >
             🔗 Share
           </button>
-          <button
-            onClick={toggleIdeaPublic}
-            disabled={pubBusy}
-            className={classNames(
-              "px-4 py-[10px] rounded-full text-[13px] font-[600] transition border disabled:opacity-50",
-              ideaPublic
-                ? "bg-[#80ffd0]/15 text-[#80ffd0] border-[#80ffd0]/30"
-                : "glass-soft text-[#ffd8f7] border-transparent hover:bg-white/[.06]",
-            )}
-          >
-            {ideaPublic ? "🌍 Public on Explore" : "Make idea public"}
-          </button>
+          {ideaPublic ? (
+            <button
+              onClick={() => void toggleIdeaPublic()}
+              disabled={pubBusy}
+              className="px-4 py-[10px] rounded-full text-[13px] font-[600] transition border disabled:opacity-50 bg-[#80ffd0]/15 text-[#80ffd0] border-[#80ffd0]/30"
+            >
+              🌍 Public on Explore — click to unpublish
+            </button>
+          ) : (
+            <ConfirmButton
+              label="Make idea public" confirmLabel="Confirm publish?"
+              disabled={pubBusy}
+              onConfirm={() => void toggleIdeaPublic()}
+              className="px-4 py-[10px] rounded-full text-[13px] font-[600] transition border glass-soft text-[#ffd8f7] hover:bg-white/[.06] disabled:opacity-50"
+            />
+          )}
         </div>
 
         {pubError && (
@@ -668,12 +787,21 @@ export default function App() {
               >
                 PromptForge
               </a>{" "}
-              — MIT licensed. Built with AI, reviewed by humans.
+              — <a href="#/privacy" className="hover:underline">Privacy</a> · <a href="#/guide" className="hover:underline">Guide</a> — MIT licensed. Built with AI, reviewed by humans.
             </footer>
           </div>
         </div>
       </>
     );
+  }
+
+  // Privacy policy + Guide take over the whole screen (hash routes:
+  // #/privacy, #/guide, #/guide/<slug> — builder state is preserved).
+  if (privacyOpen) {
+    return <PrivacyPage onBack={() => { location.hash = ""; setPrivacyOpen(false); }} />;
+  }
+  if (guideOpen) {
+    return <GuidePage slug={guideSlug} onBack={() => { location.hash = ""; setGuideOpen(false); }} />;
   }
 
   // Shared private link view takes over the whole screen
@@ -689,89 +817,65 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen text-[#e8f0ff]">
-      <div className="mesh-bg" />
+      <a href="#main" className="skip-link">Skip to content</a>
+      <div className="mesh-bg" aria-hidden="true" />
       <div className="relative z-10 max-w-[1380px] mx-auto px-5 md:px-9 py-7">
         {/* ═══════ TOP BAR ═══════ */}
         <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
           <div className="flex items-center gap-4">
-            <div className="w-11 h-11 rounded-[16px] glass shine flex items-center justify-center ring-sky">
-              <div className="w-[22px] h-[22px] rounded-[7px] bg-gradient-to-br from-[#b7deff] to-[#ffb8f2] blur-[0px] opacity-95" />
-            </div>
+            <Logo size={44} className="ring-sky shine rounded-[16px]" />
             <div>
               <div className="text-[11px] tracking-widest text-[#90a8d7] mono">
-                PROMPTFORGE OS • v2.0
+                PROMPTFORGE • v2.2
               </div>
-              <div className="text-[26px] md:text-[30px] font-[650] leading-tight tracking-[-0.015em] glow-text">
-                Idea → Agent Prompt
-              </div>
+              <h1 className="text-[26px] md:text-[30px] font-[650] leading-tight tracking-[-0.015em] animate-rise">
+                <span className="text-gradient">Forge ideas into agent-ready briefs</span>
+              </h1>
             </div>
           </div>
           <div className="flex items-center gap-2 md:gap-3 flex-wrap">
-            <div className="flex glass-soft rounded-full p-[4px]">
-              <button
-                onClick={() => setView("builder")}
-                className={classNames(
-                  "px-4 py-[8px] rounded-full text-[13px] font-[600] transition",
-                  view === "builder"
-                    ? "bg-[#dff3ff] text-[#0d2436] shadow-[0_0_18px_rgba(140,205,255,.22)]"
-                    : "text-[#c5d8f5]",
-                )}
-              >
-                Idea Builder
-              </button>
-              <button
-                onClick={() => setView("studio")}
-                className={classNames(
-                  "px-4 py-[8px] rounded-full text-[13px] font-[600] transition",
-                  view === "studio"
-                    ? "bg-[#dff3ff] text-[#0d2436] shadow-[0_0_18px_rgba(140,205,255,.22)]"
-                    : "text-[#c5d8f5]",
-                )}
-              >
-                Prompt Studio
-              </button>
-              <button
-                onClick={() => {
-                  if (user) setView("explore");
-                  else setAuthOpen(true);
-                }}
-                className={classNames(
-                  "px-4 py-[8px] rounded-full text-[13px] font-[600] transition flex items-center gap-1",
-                  view === "explore"
-                    ? "bg-[#dff3ff] text-[#0d2436] shadow-[0_0_18px_rgba(140,205,255,.22)]"
-                    : "text-[#c5d8f5]",
-                )}
-              >
-                Explore{" "}
-                {!user && <span className="text-[10px] opacity-60">🔒</span>}
-              </button>
-              {user && (
-                <button
-                  onClick={() => setView("dashboard")}
-                  className={classNames(
-                    "px-4 py-[8px] rounded-full text-[13px] font-[600] transition",
-                    view === "dashboard"
-                      ? "bg-[#dff3ff] text-[#0d2436] shadow-[0_0_18px_rgba(140,205,255,.22)]"
-                      : "text-[#c5d8f5]",
-                  )}
-                >
-                  Dashboard
+            <div className="flex items-center gap-1 mr-1" role="group" aria-label="Language">
+              {(["en", "de"] as Lang[]).map((l) => (
+                <button key={l} onClick={() => setLang(l)} aria-pressed={lang === l}
+                  className={classNames("px-[9px] py-[5px] rounded-full text-[11px] mono font-[600] transition", lang === l ? "bg-[#dff3ff] text-[#0d2436]" : "text-[#8fa7cb] hover:text-white")}>
+                  {l.toUpperCase()}
                 </button>
-              )}
-              {user?.role === "admin" && (
-                <button
-                  onClick={() => setView("admin")}
-                  className={classNames(
-                    "px-4 py-[8px] rounded-full text-[13px] font-[600] transition",
-                    view === "admin"
-                      ? "bg-[#dff3ff] text-[#0d2436] shadow-[0_0_18px_rgba(140,205,255,.22)]"
-                      : "text-[#c5d8f5]",
-                  )}
-                >
-                  🛡️ Admin
-                </button>
-              )}
+              ))}
             </div>
+            <nav aria-label="Primary" className="flex glass-soft rounded-full p-[4px]">
+              <NavButton active={view === "builder"} onClick={() => setView("builder")}>
+                {t("nav.builder")}
+              </NavButton>
+              <NavButton active={view === "studio"} onClick={() => setView("studio")}>
+                {t("nav.studio")}
+              </NavButton>
+              <NavButton active={view === "explore"} onClick={() => { if (user) setView("explore"); else setAuthOpen(true); }}>
+                {t("nav.explore")}
+                {!user && <span className="text-[10px] opacity-60">🔒</span>}
+              </NavButton>
+              {user && (
+                <NavButton active={view === "dashboard"} onClick={() => setView("dashboard")}>
+                  {t("nav.dashboard")}
+                </NavButton>
+              )}
+              <NavButton active={view === "marketplace"} onClick={() => { if (user) setView("marketplace"); else setAuthOpen(true); }}>
+                Marketplace{!user && <span className="text-[10px] opacity-60">🔒</span>}
+              </NavButton>
+              <NavButton active={view === "ai"} onClick={() => setView("ai")}>
+                AI Studio
+              </NavButton>
+              <a
+                href="#/guide"
+                className="px-4 py-[8px] rounded-full text-[13px] font-[600] transition text-[#c5d8f5] hover:text-white flex items-center"
+              >
+                Guide
+              </a>
+              {user?.role === "admin" && (
+                <NavButton active={view === "admin"} onClick={() => setView("admin")}>
+                  🛡️ {t("nav.admin")}
+                </NavButton>
+              )}
+            </nav>
             {view === "builder" && (
               <>
                 <button
@@ -819,14 +923,14 @@ export default function App() {
                       }}
                     />
                   ) : (
-                    <div
-                      className="w-9 h-9 rounded-full bg-gradient-to-br from-[#b7deff] to-[#ffb8f2] flex items-center justify-center text-[#0d2436] text-[13px] font-[700]"
+                    <img
+                      src={gravatarUrl(user.email, 72)}
+                      alt={(user.displayName || user.username)}
                       title={user.username}
-                    >
-                      {(user.displayName || user.username)
-                        .slice(0, 1)
-                        .toUpperCase()}
-                    </div>
+                      className="w-9 h-9 rounded-full object-cover border border-white/[.15]"
+                      loading="lazy"
+                      onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                    />
                   )}
                 </button>
                 <button
@@ -854,14 +958,15 @@ export default function App() {
         </div>
 
         {/* ═══════ VIEW CONTENT ═══════ */}
+        <main id="main">
         <AnimatePresence mode="wait">
           {view === "builder" ? (
             <motion.div
               key="builder"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25 }}
+              initial={{ opacity: 0, y: 16, scale: 0.995, filter: "blur(6px)" }}
+              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -12, scale: 0.998, filter: "blur(4px)" }}
+              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
             >
               <div className="grid grid-cols-12 gap-6 items-start">
                 {/* LEFT */}
@@ -990,6 +1095,9 @@ export default function App() {
                               <div className="text-[11.5px] text-[#8197c6]">
                                 {st.sub}
                               </div>
+                              <div className="mt-1.5 h-[4px] w-full rounded-full bg-white/[.07] overflow-hidden" title={`${stepProgress[i] ?? 0}% complete`}>
+                                <div className="h-full bg-gradient-to-r from-[#8ebeff] to-[#80ffe0] transition-all" style={{ width: `${stepProgress[i] ?? 0}%` }} />
+                              </div>
                             </div>
                           </button>
                         );
@@ -997,7 +1105,7 @@ export default function App() {
                     </div>
                     <div className="px-3 pb-3 pt-3">
                       <div className="flex items-center justify-between text-[11px] text-[#92a9d4] mono mb-2">
-                        <span>READINESS</span>
+                        <span>{t("readiness")}</span>
                         <span>{completion}%</span>
                       </div>
                       <div className="h-[9px] w-full rounded-full bg-white/[.07] overflow-hidden">
@@ -1028,11 +1136,11 @@ export default function App() {
                     <AnimatePresence mode="wait">
                       <motion.div
                         key={stepIdx}
-                        initial={{ opacity: 0, y: 14 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -12 }}
+                        initial={{ opacity: 0, y: 16, filter: "blur(5px)" }}
+                        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                        exit={{ opacity: 0, y: -12, filter: "blur(4px)" }}
                         transition={{
-                          duration: 0.28,
+                          duration: 0.34,
                           ease: [0.22, 1, 0.36, 1],
                         }}
                       >
@@ -1068,7 +1176,7 @@ export default function App() {
                 </div>
 
                 {/* RIGHT */}
-                <div className="col-span-12 lg:col-span-3">
+                <div className="col-span-12 lg:col-span-3 lg:sticky lg:top-6 self-start">
                   <LiveBrief
                     form={form}
                     promptLen={livePrompt.length}
@@ -1080,10 +1188,10 @@ export default function App() {
           ) : view === "studio" ? (
             <motion.div
               key="studio"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25 }}
+              initial={{ opacity: 0, y: 16, scale: 0.995, filter: "blur(6px)" }}
+              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -12, scale: 0.998, filter: "blur(4px)" }}
+              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
             >
               <PromptStudio
                 templates={customTemplates}
@@ -1094,10 +1202,10 @@ export default function App() {
           ) : view === "dashboard" ? (
             <motion.div
               key="dashboard"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25 }}
+              initial={{ opacity: 0, y: 16, scale: 0.995, filter: "blur(6px)" }}
+              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -12, scale: 0.998, filter: "blur(4px)" }}
+              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
             >
               <Dashboard
                 localSessions={sessions}
@@ -1110,20 +1218,44 @@ export default function App() {
           ) : view === "admin" ? (
             <motion.div
               key="admin"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25 }}
+              initial={{ opacity: 0, y: 16, scale: 0.995, filter: "blur(6px)" }}
+              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -12, scale: 0.998, filter: "blur(4px)" }}
+              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
             >
               <AdminPage />
+            </motion.div>
+          ) : view === "marketplace" ? (
+            <motion.div
+              key="marketplace"
+              initial={{ opacity: 0, y: 16, scale: 0.995, filter: "blur(6px)" }}
+              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -12, scale: 0.998, filter: "blur(4px)" }}
+              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <Marketplace onCloneIdea={usePublicIdea} />
+            </motion.div>
+          ) : view === "ai" ? (
+            <motion.div
+              key="ai"
+              initial={{ opacity: 0, y: 16, scale: 0.995, filter: "blur(6px)" }}
+              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -12, scale: 0.998, filter: "blur(4px)" }}
+              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <AIStudio
+                form={form}
+                prompt={livePrompt}
+                onApplyForm={(merged) => { setForm(merged); setView("builder"); }}
+              />
             </motion.div>
           ) : (
             <motion.div
               key="explore"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25 }}
+              initial={{ opacity: 0, y: 16, scale: 0.995, filter: "blur(6px)" }}
+              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -12, scale: 0.998, filter: "blur(4px)" }}
+              transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
             >
               <Explore
                 onUseTemplate={usePublicTemplate}
@@ -1133,9 +1265,10 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
+        </main>
 
         <footer className="text-center text-[11px] text-[#7288b1] mt-10 mb-6 mono">
-          <a href="https://github.com/AxissXs/prompt-forge" target="_blank" rel="nofollow noreferrer" className="hover:underline">PromptForge</a> — MIT licensed. Built with AI, reviewed by humans.
+          <a href="https://github.com/AxissXs/prompt-forge" target="_blank" rel="nofollow noreferrer" className="hover:underline">PromptForge</a> — <a href="#/privacy" className="hover:underline">Privacy</a> · <a href="#/guide" className="hover:underline">Guide</a> · <a href="/llms.txt" className="hover:underline">llms.txt</a> — MIT licensed. Built with AI, reviewed by humans.
         </footer>
       </div>
 

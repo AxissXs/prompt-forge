@@ -28,11 +28,11 @@ export async function handleMe(req: Request, env: Env, db: Sql): Promise<Respons
          + coalesce((select sum(likes) from ideas where user_id = ${user.id}), 0))::int as likes_received,
         coalesce((select sum(uses) from templates where user_id = ${user.id}), 0)::int as uses_received`;
     const templateRows = await db`
-      select id, client_id, name, project_type, is_public, likes, uses, updated_at
+      select id, client_id, name, content, project_type, is_public, likes, uses, updated_at
       from templates where user_id = ${user.id}
       order by updated_at desc limit 200`;
     const ideaRows = await db`
-      select id, client_id, name, project_name, project_type, is_public, likes, updated_at
+      select id, client_id, name, project_name, project_type, tags, is_public, likes, updated_at
       from ideas where user_id = ${user.id}
       order by updated_at desc limit 200`;
     return json(req, env, {
@@ -54,6 +54,8 @@ export async function handleMe(req: Request, env: Env, db: Sql): Promise<Respons
         likes: Number(r.likes ?? 0) || 0,
         uses: Number(r.uses ?? 0) || 0,
         updatedAt: toEpoch(r.updated_at),
+        // Full content so signed-in devices can hydrate cloud templates locally.
+        content: typeof r.content === "string" ? r.content : "",
       })),
       ideas: ideaRows.map((r: any) => ({
         id: r.id,
@@ -64,6 +66,7 @@ export async function handleMe(req: Request, env: Env, db: Sql): Promise<Respons
         isPublic: Boolean(r.is_public),
         likes: Number(r.likes ?? 0) || 0,
         updatedAt: toEpoch(r.updated_at),
+        tags: Array.isArray(r.tags) ? r.tags : [],
       })),
     });
   }
