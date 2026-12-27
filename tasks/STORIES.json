@@ -1,0 +1,652 @@
+{
+  "epics": {
+    "Security & Trust": {
+      "description": "Security, validation, privacy, and trust-related stories",
+      "vikunja_id": 30
+    },
+    "Core Experience": {
+      "description": "Core UX improvements, template architecture, and quality of life",
+      "vikunja_id": 31
+    },
+    "Feature Expansion": {
+      "description": "New features beyond the core",
+      "vikunja_id": 32
+    },
+    "Content & Quality": {
+      "description": "Content additions, tech expansion, and quality audits",
+      "vikunja_id": 33
+    },
+    "Premium / AI Features": {
+      "description": "Premium and AI-powered advanced features",
+      "vikunja_id": 34
+    }
+  },
+  "stories": [
+    {
+      "id": "US-001",
+      "title": "Validate social link URLs",
+      "epic": "Security & Trust",
+      "priority": "P1",
+      "estimate": 2,
+      "dependencies": [],
+      "story": "As a signed-in user, I want social link URLs to be validated against known platforms (GitHub, Twitter/X, LinkedIn, etc.), so that I cannot enter arbitrary or malicious URLs.",
+      "acceptance": [
+        "Only URLs from allowed platforms are accepted",
+        "Invalid URLs show an inline validation error",
+        "Existing invalid URLs are flagged for the user to correct"
+      ],
+      "vikunja_id": 269,
+      "epic_vikunja_id": 30
+    },
+    {
+      "id": "US-002",
+      "title": "Show social links to their owner",
+      "epic": "Security & Trust",
+      "priority": "P1",
+      "estimate": 3,
+      "dependencies": [],
+      "story": "As a signed-in user, I want to see, edit, and remove my own social links in my profile, so that I can manage my public presence.",
+      "acceptance": [
+        "Profile view shows the user's own social links with edit/remove controls",
+        "Changes persist to the database immediately",
+        "Empty state is handled gracefully"
+      ],
+      "vikunja_id": 270,
+      "epic_vikunja_id": 30
+    },
+    {
+      "id": "US-003",
+      "title": "Sanitize and validate all user inputs",
+      "epic": "Security & Trust",
+      "priority": "P0",
+      "estimate": 8,
+      "dependencies": [],
+      "story": "As a platform operator, I want every user input across the Idea Builder, Prompt Studio, sharing dialog, links, and avatar to be sanitized and validated, so that XSS and injection attacks are prevented.",
+      "acceptance": [
+        "All text inputs are sanitized",
+        "All server-bound data is validated server-side",
+        "Audit completed with zero unchecked entry points"
+      ],
+      "vikunja_id": 271,
+      "epic_vikunja_id": 30
+    },
+    {
+      "id": "US-004",
+      "title": "Review client-supplied identifiers",
+      "epic": "Security & Trust",
+      "priority": "P0",
+      "estimate": 2,
+      "dependencies": [],
+      "story": "As a platform operator, I want all IDs sent by the client in share/publish flows to be validated server-side, so that malicious or malformed IDs cannot trigger errors or unauthorized access.",
+      "acceptance": [
+        "Every endpoint receiving a client-supplied ID validates it",
+        "Invalid IDs return a 400-level error",
+        "Logging added for repeated invalid attempts"
+      ],
+      "vikunja_id": 272,
+      "epic_vikunja_id": 30
+    },
+    {
+      "id": "US-005",
+      "title": "Privacy policy page",
+      "epic": "Security & Trust",
+      "priority": "P2",
+      "estimate": 5,
+      "dependencies": [],
+      "story": "As a user, I want to read a clear privacy policy explaining what data is collected and how it is used, so that I can make an informed decision about using PromptForge.",
+      "acceptance": [
+        "Dedicated privacy page exists and is linked from the footer",
+        "Explains collected data (ideas, sessions, profile info)",
+        "States data is used for service improvement, tuning, and analytics",
+        "Explicitly states data is never sold to third parties",
+        "Confirms users retain full ownership of their ideas"
+      ],
+      "vikunja_id": 273,
+      "epic_vikunja_id": 30
+    },
+    {
+      "id": "US-006",
+      "title": "Clarify optional fields",
+      "epic": "Core Experience",
+      "priority": "P2",
+      "estimate": 3,
+      "dependencies": [],
+      "story": "As a user, I want to clearly see which form fields are required and which are optional, so that I can decide what to fill without worrying about breaking the prompt.",
+      "acceptance": [
+        "Required fields have a visual indicator",
+        "Optional fields are marked explicitly",
+        "The distinction is consistent across all steps"
+      ],
+      "vikunja_id": 274,
+      "epic_vikunja_id": 31
+    },
+    {
+      "id": "US-007",
+      "title": "Sticky side panels",
+      "epic": "Core Experience",
+      "priority": "P2",
+      "estimate": 3,
+      "dependencies": [],
+      "story": "As a user, I want the sessions list, steps sidebar, live brief, agent target, and prompt size panels to stay visible while I scroll, so that I can reference them without losing my place.",
+      "acceptance": [
+        "Panels use position: sticky within their container",
+        "No content overlap or visual glitches at any viewport size",
+        "Mobile layout collapses appropriately"
+      ],
+      "vikunja_id": 275,
+      "epic_vikunja_id": 31
+    },
+    {
+      "id": "US-008",
+      "title": "Remove hardcoded deployment values",
+      "epic": "Core Experience",
+      "priority": "P2",
+      "estimate": 5,
+      "dependencies": [],
+      "story": "As a user, I want the deploy target, framework choice, and package manager to be configurable, so that I can generate prompts for my actual tech stack.",
+      "acceptance": [
+        "Deploy target is a selectable field",
+        "Framework toggle is dynamic and reflected in the prompt",
+        "Package manager option is user-selectable"
+      ],
+      "vikunja_id": 276,
+      "epic_vikunja_id": 31
+    },
+    {
+      "id": "US-009",
+      "title": "Replace avatar with Gravatar",
+      "epic": "Core Experience",
+      "priority": "P3",
+      "estimate": 2,
+      "dependencies": [],
+      "story": "As a signed-in user, I want my avatar to default to Gravatar based on my email, so that I don't need to upload a custom image.",
+      "acceptance": [
+        "Avatar falls back to Gravatar URL when no custom avatar is set",
+        "Custom avatar upload still works and overrides Gravatar",
+        "Gravatar URL is constructed securely"
+      ],
+      "vikunja_id": 277,
+      "epic_vikunja_id": 31
+    },
+    {
+      "id": "US-010",
+      "title": "Step completion indicator",
+      "epic": "Core Experience",
+      "priority": "P2",
+      "estimate": 3,
+      "dependencies": [],
+      "story": "As a user, I want to see a progress bar showing how much of each step is filled out, so that I know what's left to complete.",
+      "acceptance": [
+        "Each step shows a filled/incomplete ratio",
+        "Overall progress bar aggregates across all steps",
+        "Empty fields are counted as incomplete"
+      ],
+      "vikunja_id": 278,
+      "epic_vikunja_id": 31
+    },
+    {
+      "id": "US-011",
+      "title": "Tooltips on hover",
+      "epic": "Core Experience",
+      "priority": "P1",
+      "estimate": 3,
+      "dependencies": [],
+      "story": "As a user, I want to hover over any form field and see a tooltip explaining what it's for, so that I understand how my input affects the generated prompt.",
+      "acceptance": [
+        "Every form field has a tooltip",
+        "Tooltip appears on hover and tap",
+        "Tooltip content is concise and helpful"
+      ],
+      "vikunja_id": 279,
+      "epic_vikunja_id": 31
+    },
+    {
+      "id": "US-012",
+      "title": "Conditional + modular templates",
+      "epic": "Core Experience",
+      "priority": "P0",
+      "estimate": 13,
+      "dependencies": [],
+      "story": "As a user, I want prompt templates to adapt to what I actually fill in — using conditional sections that expand only when relevant fields have values and modular assembly that stitches together appropriate segments, so that no input is wasted and the prompt never breaks from missing fields.",
+      "acceptance": [
+        "Template format supports conditionals (e.g., {{#if field}} ... {{/if}})",
+        "Prompt assembler evaluates conditionals and includes/excludes segments accordingly",
+        "Fallback content is rendered for missing sections",
+        "All existing built-in templates are migrated to the new format",
+        "Custom templates can use the same conditional syntax"
+      ],
+      "vikunja_id": 280,
+      "epic_vikunja_id": 31
+    },
+    {
+      "id": "US-013",
+      "title": "Refactor prompt builder engine",
+      "epic": "Core Experience",
+      "priority": "P1",
+      "estimate": 8,
+      "dependencies": ["US-012"],
+      "story": "As a developer, I want the prompt builder engine to parse conditionals, assemble prompt segments dynamically, and render fallback content, so that the conditional + modular template architecture works end-to-end.",
+      "acceptance": [
+        "Template parser correctly handles {{#if}}, {{else}}, {{/if}} syntax",
+        "Dynamic assembly produces correct prompts for all field combinations",
+        "Fallback rendering never produces broken or empty prompts",
+        "The engine is tested with unit tests"
+      ],
+      "vikunja_id": 281,
+      "epic_vikunja_id": 31
+    },
+    {
+      "id": "US-014",
+      "title": "Data usage opt-out toggle",
+      "epic": "Core Experience",
+      "priority": "P3",
+      "estimate": 5,
+      "dependencies": ["US-005"],
+      "story": "As a user, I want a toggle in my profile settings to opt out of data usage for analysis and service tuning, so that I can use PromptForge without any of my data being used for platform improvement.",
+      "acceptance": [
+        "Toggle is available in profile settings",
+        "When opted out, data is still saved for the user's own access",
+        "Opted-out users are excluded from all analytics pipelines",
+        "Toggle state is persisted and respected server-side"
+      ],
+      "vikunja_id": 282,
+      "epic_vikunja_id": 31
+    },
+    {
+      "id": "US-015",
+      "title": "Admin dashboard",
+      "epic": "Feature Expansion",
+      "priority": "P2",
+      "estimate": 13,
+      "dependencies": ["US-003"],
+      "story": "As an admin, I want a dashboard for moderation, analytics, and content management, so that I can oversee the community and platform health.",
+      "acceptance": [
+        "Admin role and access controls exist",
+        "Dashboard shows reported/moderated content",
+        "Usage analytics are displayed",
+        "Content can be hidden or removed"
+      ],
+      "vikunja_id": 283,
+      "epic_vikunja_id": 32
+    },
+    {
+      "id": "US-016",
+      "title": "Internationalization (i18n)",
+      "epic": "Feature Expansion",
+      "priority": "P2",
+      "estimate": 8,
+      "dependencies": [],
+      "story": "As a non-English speaker, I want to use PromptForge in my preferred language via a language switcher, so that language is not a barrier.",
+      "acceptance": [
+        "i18n library is integrated",
+        "All UI text is extracted into language files",
+        "Language switcher is accessible from the header",
+        "User's choice is persisted"
+      ],
+      "vikunja_id": 284,
+      "epic_vikunja_id": 32
+    },
+    {
+      "id": "US-017",
+      "title": "Full case report output",
+      "epic": "Feature Expansion",
+      "priority": "P3",
+      "estimate": 5,
+      "dependencies": ["US-012", "US-013"],
+      "story": "As a user, I want to generate a comprehensive case report for my idea, so that I can share it with stakeholders or use it as a project brief.",
+      "acceptance": [
+        "Report includes all filled form fields",
+        "Generated prompt is included",
+        "Report can be downloaded as PDF or exported as Markdown"
+      ],
+      "vikunja_id": 285,
+      "epic_vikunja_id": 32
+    },
+    {
+      "id": "US-018",
+      "title": "Freelancer/team marketplace",
+      "epic": "Feature Expansion",
+      "priority": "P3",
+      "estimate": 13,
+      "dependencies": [],
+      "story": "As a user, I want to browse and connect with freelancers or teams who can build my idea, so that I can move from concept to execution.",
+      "acceptance": [
+        "Freelancers can create profiles with skills and portfolio",
+        "Users can search and filter by skill, rate, availability",
+        "Contact/inquiry system is in place"
+      ],
+      "vikunja_id": 286,
+      "epic_vikunja_id": 32
+    },
+    {
+      "id": "US-019",
+      "title": "Better sidebar details",
+      "epic": "Feature Expansion",
+      "priority": "P2",
+      "estimate": 5,
+      "dependencies": ["US-011"],
+      "story": "As a user, I want the right sidebar to show richer context, suggestions, and real-time analytics, so that I can refine my idea without leaving the builder.",
+      "acceptance": [
+        "Sidebar updates in real-time as fields are filled",
+        "Suggestions are relevant and actionable",
+        "Analytics are visible"
+      ],
+      "vikunja_id": 287,
+      "epic_vikunja_id": 32
+    },
+    {
+      "id": "US-020",
+      "title": "Save user-defined prompt templates to cloud",
+      "epic": "Feature Expansion",
+      "priority": "P0",
+      "estimate": 5,
+      "dependencies": [],
+      "story": "As a signed-in user, I want my custom prompt templates to be saved to the cloud, so that they are available across devices and sessions.",
+      "acceptance": [
+        "Custom templates sync to DB on save",
+        "Templates load from DB on sign-in",
+        "Offline templates in localStorage merge with cloud versions"
+      ],
+      "vikunja_id": 288,
+      "epic_vikunja_id": 32
+    },
+    {
+      "id": "US-021",
+      "title": "Autosave + cloud sync",
+      "epic": "Feature Expansion",
+      "priority": "P1",
+      "estimate": 8,
+      "dependencies": ["US-020"],
+      "story": "As a user, I want my work in the Idea Builder and Prompt Studio to autosave to localStorage and sync to the cloud when signed in, so that I never lose progress.",
+      "acceptance": [
+        "Autosave triggers on change (debounced)",
+        "LocalStorage is the primary store for offline resilience",
+        "Cloud sync happens in the background when signed in",
+        "Conflicts are resolved appropriately"
+      ],
+      "vikunja_id": 289,
+      "epic_vikunja_id": 32
+    },
+    {
+      "id": "US-022",
+      "title": "Caching with Upstash",
+      "epic": "Feature Expansion",
+      "priority": "P2",
+      "estimate": 5,
+      "dependencies": [],
+      "story": "As a user, I want Explore and other query-heavy pages to load quickly, so that the app feels responsive even with many public ideas.",
+      "acceptance": [
+        "Upstash Redis is integrated",
+        "Explore queries are cached with a reasonable TTL",
+        "Cache is invalidated on publish/unpublish",
+        "Fallback to direct query on cache miss"
+      ],
+      "vikunja_id": 290,
+      "epic_vikunja_id": 32
+    },
+    {
+      "id": "US-023",
+      "title": "Add more technologies",
+      "epic": "Content & Quality",
+      "priority": "P0",
+      "estimate": 3,
+      "dependencies": [],
+      "story": "As a user, I want the technology selector to include serverless options, Redis/caching services, and other modern tools, so that my generated tech stack reflects current best practices.",
+      "acceptance": [
+        "New techs are added to the form data model",
+        "Templates are updated to reference new techs",
+        "Free-plan tier badges are visible where applicable"
+      ],
+      "vikunja_id": 291,
+      "epic_vikunja_id": 33
+    },
+    {
+      "id": "US-024",
+      "title": "Free-plan badge",
+      "epic": "Content & Quality",
+      "priority": "P1",
+      "estimate": 2,
+      "dependencies": ["US-023"],
+      "story": "As a user, I want third-party services that offer a free tier to be marked with a visible badge, so that I can identify cost-effective options.",
+      "acceptance": [
+        "Each service can have a freeTier flag",
+        "Badge is visible in the tech selector",
+        "Badge is visible in the generated prompt"
+      ],
+      "vikunja_id": 292,
+      "epic_vikunja_id": 33
+    },
+    {
+      "id": "US-025",
+      "title": "Guide section",
+      "epic": "Content & Quality",
+      "priority": "P2",
+      "estimate": 8,
+      "dependencies": ["US-011"],
+      "story": "As a user, I want an educational section covering Business Model Canvas, other frameworks, and how to use PromptForge effectively, so that I can write better ideas and prompts.",
+      "acceptance": [
+        "Guide page with categorized articles exists",
+        "Topics include BMC, lean canvas, value proposition, etc.",
+        "Articles are searchable",
+        "Content is maintainable via Markdown files"
+      ],
+      "vikunja_id": 293,
+      "epic_vikunja_id": 33
+    },
+    {
+      "id": "US-026",
+      "title": "Link tooltips to guides",
+      "epic": "Content & Quality",
+      "priority": "P3",
+      "estimate": 3,
+      "dependencies": ["US-011", "US-025"],
+      "story": "As a user, I want tooltip content to link to the relevant guide page for deeper context, so that I can learn more about a concept without leaving the builder.",
+      "acceptance": [
+        "Tooltips include a 'Learn more' link where applicable",
+        "Link points to the correct guide article",
+        "Guides open without losing builder state"
+      ],
+      "vikunja_id": 294,
+      "epic_vikunja_id": 33
+    },
+    {
+      "id": "US-027",
+      "title": "Other tech category",
+      "epic": "Content & Quality",
+      "priority": "P1",
+      "estimate": 2,
+      "dependencies": ["US-023"],
+      "story": "As a user, I want a freeform 'Other' category in the tech selector, so that I can add custom or unlisted technologies.",
+      "acceptance": [
+        "'Other' category is available in the dropdown",
+        "Free-text input allows entering custom tech names",
+        "Custom techs appear in the generated prompt"
+      ],
+      "vikunja_id": 295,
+      "epic_vikunja_id": 33
+    },
+    {
+      "id": "US-028",
+      "title": "Deduplicate questions",
+      "epic": "Content & Quality",
+      "priority": "P0",
+      "estimate": 3,
+      "dependencies": [],
+      "story": "As a user, I want each question in the Idea Builder to be unique, so that I don't waste time answering the same thing twice.",
+      "acceptance": [
+        "Full audit of all steps for duplicate questions",
+        "Duplicates are removed or merged",
+        "No information is lost in the merge"
+      ],
+      "vikunja_id": 296,
+      "epic_vikunja_id": 33
+    },
+    {
+      "id": "US-029",
+      "title": "AI proposal builder",
+      "epic": "Premium / AI Features",
+      "priority": "P1",
+      "estimate": 13,
+      "dependencies": ["US-012", "US-013"],
+      "story": "As a user, I want AI to generate a prebuilt template-based proposal from my idea, so that I get a production-ready document with minimal effort.",
+      "acceptance": [
+        "AI generates a proposal based on the filled form and a selected template",
+        "Proposal is editable after generation",
+        "Multiple proposal variants can be generated"
+      ],
+      "vikunja_id": 297,
+      "epic_vikunja_id": 34
+    },
+    {
+      "id": "US-030",
+      "title": "AI guidance and insights",
+      "epic": "Premium / AI Features",
+      "priority": "P2",
+      "estimate": 8,
+      "dependencies": ["US-029"],
+      "story": "As a user, I want AI-driven suggestions, analytics, and actionable insights for each idea, so that I can strengthen weak areas before moving to execution.",
+      "acceptance": [
+        "AI analyzes form data and returns suggestions",
+        "Insights are shown in the sidebar",
+        "Suggestions are actionable"
+      ],
+      "vikunja_id": 298,
+      "epic_vikunja_id": 34
+    },
+    {
+      "id": "US-031",
+      "title": "Story-to-form conversion",
+      "epic": "Premium / AI Features",
+      "priority": "P2",
+      "estimate": 8,
+      "dependencies": ["US-030"],
+      "story": "As a user, I want to paste a narrative description of my idea and have AI auto-fill the form fields, so that I can skip manual entry for well-formed concepts.",
+      "acceptance": [
+        "Free-text input accepts a narrative",
+        "AI extracts field values and populates the form",
+        "User can review and tweak before proceeding"
+      ],
+      "vikunja_id": 299,
+      "epic_vikunja_id": 34
+    },
+    {
+      "id": "US-032",
+      "title": "Quick prompt builder",
+      "epic": "Premium / AI Features",
+      "priority": "P3",
+      "estimate": 5,
+      "dependencies": ["US-012", "US-013"],
+      "story": "As a user, I want an on-the-fly AI-assisted prompt builder for rapid iteration, so that I can experiment with different angles without filling out the full form.",
+      "acceptance": [
+        "Minimal input mode with fewer fields",
+        "AI fills gaps intelligently",
+        "Output is a complete prompt"
+      ],
+      "vikunja_id": 300,
+      "epic_vikunja_id": 34
+    },
+    {
+      "id": "US-033",
+      "title": "MCP server integration",
+      "epic": "Premium / AI Features",
+      "priority": "P0",
+      "estimate": 8,
+      "dependencies": [],
+      "story": "As a user, I want to connect MCP servers (Context7, custom) to PromptForge, so that I can enrich my prompts with live data and tooling.",
+      "acceptance": [
+        "MCP connection settings exist in user profile",
+        "Connected MCP servers provide context during prompt generation",
+        "Custom MCP servers can be added via URL"
+      ],
+      "vikunja_id": 301,
+      "epic_vikunja_id": 34
+    },
+    {
+      "id": "US-034",
+      "title": "Fix the explore section",
+      "epic": "Security & Trust",
+      "priority": "P0",
+      "estimate": 3,
+      "dependencies": [],
+      "story": "As a user, I want the explore section to load and display public ideas without crashing, so that I can browse and discover other users' ideas.",
+      "acceptance": [
+        "Explore page loads without errors when items exist",
+        "Public ideas are displayed correctly",
+        "Pagination/infinite scroll works",
+        "No console errors or crashes"
+      ],
+      "vikunja_id": null,
+      "epic_vikunja_id": 30
+    },
+    {
+      "id": "US-035",
+      "title": "Share dialog respects Tags",
+      "epic": "Security & Trust",
+      "priority": "P0",
+      "estimate": 3,
+      "dependencies": [],
+      "story": "As a user, I want the share dialog to include and preserve Tags when sharing an idea, so that my idea's categorization is maintained when shared.",
+      "acceptance": [
+        "Tags are included in the share payload",
+        "Tags are visible in the shared view",
+        "Tags persist when the shared idea is viewed",
+        "Toggle to share does not remove existing Tags"
+      ],
+      "vikunja_id": null,
+      "epic_vikunja_id": 30
+    },
+    {
+      "id": "US-036",
+      "title": "Fix publish to explore and make idea public",
+      "epic": "Security & Trust",
+      "priority": "P0",
+      "estimate": 5,
+      "dependencies": [],
+      "story": "As a user, I want the \"Publish to Explore\" button in Prompt Studio and \"Make idea public\" in Idea Builder to work correctly with a confirmation prompt, so that I can intentionally publish my ideas without accidental exposure.",
+      "acceptance": [
+        "\"Publish to Explore\" button functions in Prompt Studio",
+        "\"Make idea public\" button functions in Idea Builder",
+        "Confirmation modal appears before publishing",
+        "Published ideas appear in Explore section",
+        "User can unpublish/remove from Explore"
+      ],
+      "vikunja_id": null,
+      "epic_vikunja_id": 30
+    },
+    {
+      "id": "US-037",
+      "title": "Name and Logo",
+      "epic": "Content & Quality",
+      "priority": "P3",
+      "estimate": 3,
+      "dependencies": [],
+      "story": "As a user, I want PromptForge to have a distinctive name, logo, and tagline that accurately represents the product, so that the brand is memorable and the purpose is clear.",
+      "acceptance": [
+        "Project has a finalized name (not just 'PromptForge')",
+        "Logo is designed and implemented across the app",
+        "Tagline is updated from 'Idea -> Agent Prompt' to something more captivating",
+        "Branding is consistent across all pages and exports"
+      ],
+      "vikunja_id": null,
+      "epic_vikunja_id": 33
+    },
+    {
+      "id": "US-038",
+      "title": "Generate all files required for the journey",
+      "epic": "Premium / AI Features",
+      "priority": "P4",
+      "estimate": 8,
+      "dependencies": ["US-029", "US-030", "US-031", "US-032"],
+      "story": "As a user, I want to leave PromptForge with a complete roadmap including AGENTS.md and all necessary prompt files for my next steps, so that I can immediately begin execution without additional setup.",
+      "acceptance": [
+        "AI generates AGENTS.md with project instructions",
+        "All necessary prompt files for the journey are created",
+        "Files are organized in a ready-to-use structure",
+        "User can download/export the complete package",
+        "Output is tailored to the user's specific idea and tech stack"
+      ],
+      "vikunja_id": null,
+      "epic_vikunja_id": 34
+    }
+  ]
+}
