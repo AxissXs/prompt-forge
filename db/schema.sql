@@ -20,6 +20,7 @@ create table if not exists users (
   social_links  jsonb default '[]'::jsonb,
   role          text not null default 'user' check (role in ('user', 'admin')),
   banned_at     timestamptz,                       -- non-null = account suspended
+  data_opt_out  boolean not null default false,    -- true = excluded from analytics/tuning use
   created_at    timestamptz not null default now()
 );
 -- case-insensitive uniqueness for login / profile lookup
@@ -116,3 +117,30 @@ insert into app_settings (key, value) values
   ('bot_protection_mode',  'auto'),
   ('turnstile_site_key',   '')
 on conflict (key) do nothing;
+
+-- ── Marketplace (freelancer/team listings + inquiries) ─────────────────────
+create table if not exists marketplace_listings (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null unique references users(id) on delete cascade,
+  title         text not null,
+  bio           text not null default '',
+  skills        jsonb not null default '[]'::jsonb,
+  rate          text,
+  availability  text not null default 'Open to projects',
+  website_url   text,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+create table if not exists marketplace_inquiries (
+  id            uuid primary key default gen_random_uuid(),
+  listing_id    uuid not null references marketplace_listings(id) on delete cascade,
+  from_user_id  uuid not null references users(id) on delete cascade,
+  from_username text not null,
+  message       text not null,
+  contact       text,
+  created_at    timestamptz not null default now()
+);
+
+create index if not exists idx_marketplace_inquiries_listing
+  on marketplace_inquiries (listing_id, created_at desc);

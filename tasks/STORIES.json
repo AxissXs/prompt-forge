@@ -36,7 +36,8 @@
         "Existing invalid URLs are flagged for the user to correct"
       ],
       "vikunja_id": 269,
-      "epic_vikunja_id": 30
+      "epic_vikunja_id": 30,
+      "status": "partial"
     },
     {
       "id": "US-002",
@@ -52,7 +53,8 @@
         "Empty state is handled gracefully"
       ],
       "vikunja_id": 270,
-      "epic_vikunja_id": 30
+      "epic_vikunja_id": 30,
+      "status": "done"
     },
     {
       "id": "US-003",
@@ -68,7 +70,8 @@
         "Audit completed with zero unchecked entry points"
       ],
       "vikunja_id": 271,
-      "epic_vikunja_id": 30
+      "epic_vikunja_id": 30,
+      "status": "partial"
     },
     {
       "id": "US-004",
@@ -84,7 +87,8 @@
         "Logging added for repeated invalid attempts"
       ],
       "vikunja_id": 272,
-      "epic_vikunja_id": 30
+      "epic_vikunja_id": 30,
+      "status": "partial"
     },
     {
       "id": "US-005",
@@ -102,7 +106,8 @@
         "Confirms users retain full ownership of their ideas"
       ],
       "vikunja_id": 273,
-      "epic_vikunja_id": 30
+      "epic_vikunja_id": 30,
+      "status": "open"
     },
     {
       "id": "US-006",
@@ -118,7 +123,8 @@
         "The distinction is consistent across all steps"
       ],
       "vikunja_id": 274,
-      "epic_vikunja_id": 31
+      "epic_vikunja_id": 31,
+      "status": "open"
     },
     {
       "id": "US-007",
@@ -134,7 +140,8 @@
         "Mobile layout collapses appropriately"
       ],
       "vikunja_id": 275,
-      "epic_vikunja_id": 31
+      "epic_vikunja_id": 31,
+      "status": "open"
     },
     {
       "id": "US-008",
@@ -150,7 +157,8 @@
         "Package manager option is user-selectable"
       ],
       "vikunja_id": 276,
-      "epic_vikunja_id": 31
+      "epic_vikunja_id": 31,
+      "status": "done"
     },
     {
       "id": "US-009",
@@ -166,7 +174,8 @@
         "Gravatar URL is constructed securely"
       ],
       "vikunja_id": 277,
-      "epic_vikunja_id": 31
+      "epic_vikunja_id": 31,
+      "status": "open"
     },
     {
       "id": "US-010",
@@ -182,7 +191,8 @@
         "Empty fields are counted as incomplete"
       ],
       "vikunja_id": 278,
-      "epic_vikunja_id": 31
+      "epic_vikunja_id": 31,
+      "status": "partial"
     },
     {
       "id": "US-011",
@@ -198,7 +208,8 @@
         "Tooltip content is concise and helpful"
       ],
       "vikunja_id": 279,
-      "epic_vikunja_id": 31
+      "epic_vikunja_id": 31,
+      "status": "open"
     },
     {
       "id": "US-012",
@@ -209,14 +220,17 @@
       "dependencies": [],
       "story": "As a user, I want prompt templates to adapt to what I actually fill in — using conditional sections that expand only when relevant fields have values and modular assembly that stitches together appropriate segments, so that no input is wasted and the prompt never breaks from missing fields.",
       "acceptance": [
-        "Template format supports conditionals (e.g., {{#if field}} ... {{/if}})",
-        "Prompt assembler evaluates conditionals and includes/excludes segments accordingly",
-        "Fallback content is rendered for missing sections",
-        "All existing built-in templates are migrated to the new format",
-        "Custom templates can use the same conditional syntax"
+        "Template format supports conditionals (e.g. {{#if field}} … {{/if}}, {{else}}) around sections and inline fragments, so a section (heading + body) renders only when its fields have values",
+        "Prompt assembler omits empty sections entirely — no empty headings, dangling labels/separators, or contradictory instructions from half-filled sections",
+        "Missing-field policy encoded in templates: provided information is the source of truth; infer a reasonable technical default only when a field is explicitly missing and present it as a default/assumption; never invent business facts (market, pricing, metrics, personas, competitors)",
+        "Conflicts are resolved in favour of user input over template defaults and inferences (stated explicitly in built-in templates)",
+        "Built-in templates behave like a senior software architect + product strategist and produce production-ready output instead of generic advice",
+        "Fallback safety net retained: filled-but-unreferenced fields are appended (ADDITIONAL BRIEF CONTEXT) so brief content can never silently vanish",
+        "All six built-in templates (webapp, saas, mobile, api, extension, ai-agent) are migrated; plain {{var}} custom templates keep working unchanged"
       ],
       "vikunja_id": 280,
-      "epic_vikunja_id": 31
+      "epic_vikunja_id": 31,
+      "status": "open"
     },
     {
       "id": "US-013",
@@ -224,16 +238,21 @@
       "epic": "Core Experience",
       "priority": "P1",
       "estimate": 8,
-      "dependencies": ["US-012"],
+      "dependencies": [
+        "US-012"
+      ],
       "story": "As a developer, I want the prompt builder engine to parse conditionals, assemble prompt segments dynamically, and render fallback content, so that the conditional + modular template architecture works end-to-end.",
       "acceptance": [
-        "Template parser correctly handles {{#if}}, {{else}}, {{/if}} syntax",
-        "Dynamic assembly produces correct prompts for all field combinations",
-        "Fallback rendering never produces broken or empty prompts",
-        "The engine is tested with unit tests"
+        "Template parser correctly handles {{#if}}, {{else}}, {{/if}} syntax, including nesting and inline use, and cleans up whitespace/orphan separators left by omitted sections",
+        "Dynamic assembly produces correct prompts for empty, partial, and full field combinations — the generated prompt never breaks because a field was skipped",
+        "Unknown placeholders stay visible (existing behaviour); malformed or unclosed conditionals are surfaced to the user, not silently swallowed",
+        "(none) / • TBD-style filler text is no longer emitted for omitted sections",
+        "Existing appendix behaviour preserved: fields the template doesn't reference are appended, and untouched defaults never noise up minimal templates",
+        "The engine is tested with unit tests (extend tests/buildPrompt.test.ts with empty/partial/full-field cases)"
       ],
       "vikunja_id": 281,
-      "epic_vikunja_id": 31
+      "epic_vikunja_id": 31,
+      "status": "open"
     },
     {
       "id": "US-014",
@@ -241,7 +260,9 @@
       "epic": "Core Experience",
       "priority": "P3",
       "estimate": 5,
-      "dependencies": ["US-005"],
+      "dependencies": [
+        "US-005"
+      ],
       "story": "As a user, I want a toggle in my profile settings to opt out of data usage for analysis and service tuning, so that I can use PromptForge without any of my data being used for platform improvement.",
       "acceptance": [
         "Toggle is available in profile settings",
@@ -250,7 +271,8 @@
         "Toggle state is persisted and respected server-side"
       ],
       "vikunja_id": 282,
-      "epic_vikunja_id": 31
+      "epic_vikunja_id": 31,
+      "status": "open"
     },
     {
       "id": "US-015",
@@ -258,7 +280,9 @@
       "epic": "Feature Expansion",
       "priority": "P2",
       "estimate": 13,
-      "dependencies": ["US-003"],
+      "dependencies": [
+        "US-003"
+      ],
       "story": "As an admin, I want a dashboard for moderation, analytics, and content management, so that I can oversee the community and platform health.",
       "acceptance": [
         "Admin role and access controls exist",
@@ -267,7 +291,8 @@
         "Content can be hidden or removed"
       ],
       "vikunja_id": 283,
-      "epic_vikunja_id": 32
+      "epic_vikunja_id": 32,
+      "status": "done"
     },
     {
       "id": "US-016",
@@ -284,7 +309,8 @@
         "User's choice is persisted"
       ],
       "vikunja_id": 284,
-      "epic_vikunja_id": 32
+      "epic_vikunja_id": 32,
+      "status": "open"
     },
     {
       "id": "US-017",
@@ -292,7 +318,10 @@
       "epic": "Feature Expansion",
       "priority": "P3",
       "estimate": 5,
-      "dependencies": ["US-012", "US-013"],
+      "dependencies": [
+        "US-012",
+        "US-013"
+      ],
       "story": "As a user, I want to generate a comprehensive case report for my idea, so that I can share it with stakeholders or use it as a project brief.",
       "acceptance": [
         "Report includes all filled form fields",
@@ -300,7 +329,8 @@
         "Report can be downloaded as PDF or exported as Markdown"
       ],
       "vikunja_id": 285,
-      "epic_vikunja_id": 32
+      "epic_vikunja_id": 32,
+      "status": "open"
     },
     {
       "id": "US-018",
@@ -316,7 +346,8 @@
         "Contact/inquiry system is in place"
       ],
       "vikunja_id": 286,
-      "epic_vikunja_id": 32
+      "epic_vikunja_id": 32,
+      "status": "open"
     },
     {
       "id": "US-019",
@@ -324,7 +355,9 @@
       "epic": "Feature Expansion",
       "priority": "P2",
       "estimate": 5,
-      "dependencies": ["US-011"],
+      "dependencies": [
+        "US-011"
+      ],
       "story": "As a user, I want the right sidebar to show richer context, suggestions, and real-time analytics, so that I can refine my idea without leaving the builder.",
       "acceptance": [
         "Sidebar updates in real-time as fields are filled",
@@ -332,7 +365,8 @@
         "Analytics are visible"
       ],
       "vikunja_id": 287,
-      "epic_vikunja_id": 32
+      "epic_vikunja_id": 32,
+      "status": "partial"
     },
     {
       "id": "US-020",
@@ -348,7 +382,8 @@
         "Offline templates in localStorage merge with cloud versions"
       ],
       "vikunja_id": 288,
-      "epic_vikunja_id": 32
+      "epic_vikunja_id": 32,
+      "status": "partial"
     },
     {
       "id": "US-021",
@@ -356,7 +391,9 @@
       "epic": "Feature Expansion",
       "priority": "P1",
       "estimate": 8,
-      "dependencies": ["US-020"],
+      "dependencies": [
+        "US-020"
+      ],
       "story": "As a user, I want my work in the Idea Builder and Prompt Studio to autosave to localStorage and sync to the cloud when signed in, so that I never lose progress.",
       "acceptance": [
         "Autosave triggers on change (debounced)",
@@ -365,7 +402,8 @@
         "Conflicts are resolved appropriately"
       ],
       "vikunja_id": 289,
-      "epic_vikunja_id": 32
+      "epic_vikunja_id": 32,
+      "status": "partial"
     },
     {
       "id": "US-022",
@@ -382,7 +420,8 @@
         "Fallback to direct query on cache miss"
       ],
       "vikunja_id": 290,
-      "epic_vikunja_id": 32
+      "epic_vikunja_id": 32,
+      "status": "open"
     },
     {
       "id": "US-023",
@@ -398,7 +437,8 @@
         "Free-plan tier badges are visible where applicable"
       ],
       "vikunja_id": 291,
-      "epic_vikunja_id": 33
+      "epic_vikunja_id": 33,
+      "status": "open"
     },
     {
       "id": "US-024",
@@ -406,7 +446,9 @@
       "epic": "Content & Quality",
       "priority": "P1",
       "estimate": 2,
-      "dependencies": ["US-023"],
+      "dependencies": [
+        "US-023"
+      ],
       "story": "As a user, I want third-party services that offer a free tier to be marked with a visible badge, so that I can identify cost-effective options.",
       "acceptance": [
         "Each service can have a freeTier flag",
@@ -414,7 +456,8 @@
         "Badge is visible in the generated prompt"
       ],
       "vikunja_id": 292,
-      "epic_vikunja_id": 33
+      "epic_vikunja_id": 33,
+      "status": "open"
     },
     {
       "id": "US-025",
@@ -422,7 +465,9 @@
       "epic": "Content & Quality",
       "priority": "P2",
       "estimate": 8,
-      "dependencies": ["US-011"],
+      "dependencies": [
+        "US-011"
+      ],
       "story": "As a user, I want an educational section covering Business Model Canvas, other frameworks, and how to use PromptForge effectively, so that I can write better ideas and prompts.",
       "acceptance": [
         "Guide page with categorized articles exists",
@@ -431,7 +476,8 @@
         "Content is maintainable via Markdown files"
       ],
       "vikunja_id": 293,
-      "epic_vikunja_id": 33
+      "epic_vikunja_id": 33,
+      "status": "open"
     },
     {
       "id": "US-026",
@@ -439,7 +485,10 @@
       "epic": "Content & Quality",
       "priority": "P3",
       "estimate": 3,
-      "dependencies": ["US-011", "US-025"],
+      "dependencies": [
+        "US-011",
+        "US-025"
+      ],
       "story": "As a user, I want tooltip content to link to the relevant guide page for deeper context, so that I can learn more about a concept without leaving the builder.",
       "acceptance": [
         "Tooltips include a 'Learn more' link where applicable",
@@ -447,7 +496,8 @@
         "Guides open without losing builder state"
       ],
       "vikunja_id": 294,
-      "epic_vikunja_id": 33
+      "epic_vikunja_id": 33,
+      "status": "open"
     },
     {
       "id": "US-027",
@@ -455,15 +505,18 @@
       "epic": "Content & Quality",
       "priority": "P1",
       "estimate": 2,
-      "dependencies": ["US-023"],
+      "dependencies": [
+        "US-023"
+      ],
       "story": "As a user, I want a freeform 'Other' category in the tech selector, so that I can add custom or unlisted technologies.",
       "acceptance": [
-        "'Other' category is available in the dropdown",
+        "Custom techs can be added per category via an “Add other …” input (supersedes a single “Other” category)",
         "Free-text input allows entering custom tech names",
         "Custom techs appear in the generated prompt"
       ],
       "vikunja_id": 295,
-      "epic_vikunja_id": 33
+      "epic_vikunja_id": 33,
+      "status": "done"
     },
     {
       "id": "US-028",
@@ -479,7 +532,8 @@
         "No information is lost in the merge"
       ],
       "vikunja_id": 296,
-      "epic_vikunja_id": 33
+      "epic_vikunja_id": 33,
+      "status": "open"
     },
     {
       "id": "US-029",
@@ -487,7 +541,10 @@
       "epic": "Premium / AI Features",
       "priority": "P1",
       "estimate": 13,
-      "dependencies": ["US-012", "US-013"],
+      "dependencies": [
+        "US-012",
+        "US-013"
+      ],
       "story": "As a user, I want AI to generate a prebuilt template-based proposal from my idea, so that I get a production-ready document with minimal effort.",
       "acceptance": [
         "AI generates a proposal based on the filled form and a selected template",
@@ -495,7 +552,8 @@
         "Multiple proposal variants can be generated"
       ],
       "vikunja_id": 297,
-      "epic_vikunja_id": 34
+      "epic_vikunja_id": 34,
+      "status": "open"
     },
     {
       "id": "US-030",
@@ -503,7 +561,9 @@
       "epic": "Premium / AI Features",
       "priority": "P2",
       "estimate": 8,
-      "dependencies": ["US-029"],
+      "dependencies": [
+        "US-029"
+      ],
       "story": "As a user, I want AI-driven suggestions, analytics, and actionable insights for each idea, so that I can strengthen weak areas before moving to execution.",
       "acceptance": [
         "AI analyzes form data and returns suggestions",
@@ -511,7 +571,8 @@
         "Suggestions are actionable"
       ],
       "vikunja_id": 298,
-      "epic_vikunja_id": 34
+      "epic_vikunja_id": 34,
+      "status": "open"
     },
     {
       "id": "US-031",
@@ -519,7 +580,9 @@
       "epic": "Premium / AI Features",
       "priority": "P2",
       "estimate": 8,
-      "dependencies": ["US-030"],
+      "dependencies": [
+        "US-030"
+      ],
       "story": "As a user, I want to paste a narrative description of my idea and have AI auto-fill the form fields, so that I can skip manual entry for well-formed concepts.",
       "acceptance": [
         "Free-text input accepts a narrative",
@@ -527,7 +590,8 @@
         "User can review and tweak before proceeding"
       ],
       "vikunja_id": 299,
-      "epic_vikunja_id": 34
+      "epic_vikunja_id": 34,
+      "status": "open"
     },
     {
       "id": "US-032",
@@ -535,7 +599,10 @@
       "epic": "Premium / AI Features",
       "priority": "P3",
       "estimate": 5,
-      "dependencies": ["US-012", "US-013"],
+      "dependencies": [
+        "US-012",
+        "US-013"
+      ],
       "story": "As a user, I want an on-the-fly AI-assisted prompt builder for rapid iteration, so that I can experiment with different angles without filling out the full form.",
       "acceptance": [
         "Minimal input mode with fewer fields",
@@ -543,7 +610,8 @@
         "Output is a complete prompt"
       ],
       "vikunja_id": 300,
-      "epic_vikunja_id": 34
+      "epic_vikunja_id": 34,
+      "status": "open"
     },
     {
       "id": "US-033",
@@ -559,7 +627,8 @@
         "Custom MCP servers can be added via URL"
       ],
       "vikunja_id": 301,
-      "epic_vikunja_id": 34
+      "epic_vikunja_id": 34,
+      "status": "open"
     },
     {
       "id": "US-034",
@@ -576,7 +645,8 @@
         "No console errors or crashes"
       ],
       "vikunja_id": null,
-      "epic_vikunja_id": 30
+      "epic_vikunja_id": 30,
+      "status": "partial"
     },
     {
       "id": "US-035",
@@ -590,10 +660,14 @@
         "Tags are included in the share payload",
         "Tags are visible in the shared view",
         "Tags persist when the shared idea is viewed",
-        "Toggle to share does not remove existing Tags"
+        "Toggle to share does not remove existing Tags",
+        "Existing tags are loaded into the share dialog when it reopens for a public idea (toggling public off/on must not lose them)",
+        "Tags are visible in the private shared-link view, not only in Explore",
+        "The Generate-step “Make idea public” quick action publishes the idea's real tags (not platformTarget)"
       ],
       "vikunja_id": null,
-      "epic_vikunja_id": 30
+      "epic_vikunja_id": 30,
+      "status": "partial"
     },
     {
       "id": "US-036",
@@ -611,7 +685,8 @@
         "User can unpublish/remove from Explore"
       ],
       "vikunja_id": null,
-      "epic_vikunja_id": 30
+      "epic_vikunja_id": 30,
+      "status": "partial"
     },
     {
       "id": "US-037",
@@ -628,7 +703,8 @@
         "Branding is consistent across all pages and exports"
       ],
       "vikunja_id": null,
-      "epic_vikunja_id": 33
+      "epic_vikunja_id": 33,
+      "status": "open"
     },
     {
       "id": "US-038",
@@ -636,7 +712,12 @@
       "epic": "Premium / AI Features",
       "priority": "P4",
       "estimate": 8,
-      "dependencies": ["US-029", "US-030", "US-031", "US-032"],
+      "dependencies": [
+        "US-029",
+        "US-030",
+        "US-031",
+        "US-032"
+      ],
       "story": "As a user, I want to leave PromptForge with a complete roadmap including AGENTS.md and all necessary prompt files for my next steps, so that I can immediately begin execution without additional setup.",
       "acceptance": [
         "AI generates AGENTS.md with project instructions",
@@ -646,7 +727,8 @@
         "Output is tailored to the user's specific idea and tech stack"
       ],
       "vikunja_id": null,
-      "epic_vikunja_id": 34
+      "epic_vikunja_id": 34,
+      "status": "open"
     }
   ]
 }

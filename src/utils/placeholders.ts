@@ -84,6 +84,7 @@ export const PLACEHOLDER_CATEGORIES: PlaceholderCategory[] = [
       { key: "payments", label: "Payments", hint: "comma-separated" },
       { key: "ai", label: "AI Layer", hint: "comma-separated" },
       { key: "storage", label: "Storage / CDN", hint: "comma-separated" },
+      { key: "cache", label: "Cache", hint: "comma-separated" },
       { key: "analytics", label: "Analytics", hint: "comma-separated" },
       { key: "testing", label: "Testing", hint: "comma-separated" },
       { key: "deployTarget", label: "Deploy Target" },

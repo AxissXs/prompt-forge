@@ -12,13 +12,13 @@ export function StepVision({ form, updateVision }: Props) {
   return (
     <StepShell title="Vision" desc="Anchor your product before any code.">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <Field label="Project name">
+        <Field label="Project name" required>
           <Input value={form.vision.projectName} onChange={(e) => updateVision({ projectName: e.target.value })} placeholder="NovaTrack" />
         </Field>
         <Field label="App category" hint="1-2 words">
           <Input value={form.vision.appCategory} onChange={(e) => updateVision({ appCategory: e.target.value })} placeholder="Productivity / Wellness" />
         </Field>
-        <Field label="One-liner" wide>
+        <Field label="One-liner" wide required>
           <Input value={form.vision.oneLiner} onChange={(e) => updateVision({ oneLiner: e.target.value })} placeholder="What is it in a sentence?" />
         </Field>
         <Field label="Tagline" hint="marketing">

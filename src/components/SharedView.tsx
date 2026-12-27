@@ -73,6 +73,9 @@ export function SharedView({ token, onClose, onClone }: {
               <div className="text-[12px] text-[#8ea5cf] mt-2">Shared by {item.ownerName}</div>
               <div className="flex flex-wrap gap-2 mt-4">
                 <span className="text-[11px] px-[9px] py-[4px] rounded-full glass-soft text-[#b9d4ff]">{item.data.vision.projectType}</span>
+                {(item.tags ?? []).map((t) => (
+                  <span key={t} className="text-[11px] px-[9px] py-[4px] rounded-full bg-[#e9f7ff] text-[#0e2837]">{t}</span>
+                ))}
                 {item.data.vision.platformTarget.map((p) => (
                   <span key={p} className="text-[11px] px-[9px] py-[4px] rounded-full glass-soft text-[#b9d4ff]">{p}</span>
                 ))}

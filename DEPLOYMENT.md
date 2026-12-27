@@ -1,6 +1,6 @@
 # PromptForge — Deployment (Cloudflare Workers)
 
-PromptForge v2 deploys as **one Cloudflare Worker** that serves both the
+PromptForge deploys as **one Cloudflare Worker** that serves both the
 static frontend (Workers Static Assets) and the JSON API under `/api/*`.
 The database is **Neon Postgres**, reached over HTTP via
 `@neondatabase/serverless` (edge-native — no pooler or Hyperdrive needed).
@@ -41,6 +41,9 @@ npx wrangler login
 npx wrangler secret put DATABASE_URL          # Neon connection string
 npx wrangler secret put TURNSTILE_SECRET_KEY  # Cloudflare Turnstile secret (preferred)
 npx wrangler secret put RECAPTCHA_SECRET_KEY  # Google reCAPTCHA v3 secret (fallback)
+# Optional bootstrap: comma-separated emails granted the admin role on
+# sign-in (alternative to promoting via SQL — see "Admin panel & roles").
+npx wrangler secret put ADMIN_EMAILS          # e.g. you@example.com,other@example.com
 ```
 
 Bot protection: `TURNSTILE_SECRET_KEY` is checked first; if unset,
@@ -66,7 +69,8 @@ Verify the deployment:
 
 ```bash
 curl https://<your-worker>.workers.dev/api/health
-# {"ok":true,"db":true,"recaptcha":"configured","version":"2.0.0"}
+# {"ok":true,"db":true,"botProtection":"turnstile","version":"2.0.0"}
+# botProtection is "turnstile" | "recaptcha" | "disabled"
 ```
 
 Custom domain: add a route in `wrangler.toml` or via the Cloudflare
@@ -106,7 +110,7 @@ real `DATABASE_URL`, set `VITE_API_BASE=/api` in `.env`, then run
 | `POST /api/admin` | admin actions: setRole, ban/unban/delete user, unpublish/delete content, setSetting |
 | `GET  /api/health` | deployment health (db reachable? bot protection configured?) |
 
-Passwords are hashed with **PBKDF2-HMAC-SHA256 (WebCrypto, 120k iterations)**;
+Passwords are hashed with **PBKDF2-HMAC-SHA256 (WebCrypto, 600k iterations — see `PBKDF2_ITERATIONS` in `worker/lib.ts`)**;
 sessions are opaque bearer tokens stored **SHA-256 hashed** at rest.
 Items are identified server-side by `(user_id, client_id)` upserts, so
 publish/unpublish/sync are idempotent no matter how often they run.
@@ -146,6 +150,9 @@ RECAPTCHA_SECRET_KEY=your_secret_key      # fallback when Turnstile is unset
 ALLOWED_ORIGIN=*                          # CORS allow-list; set to your
                                           # domain if the API is called
                                           # cross-origin
+
+# Optional Worker secret / var (see §2): bootstrap admins on sign-in
+# ADMIN_EMAILS=you@example.com,other@example.com
 ```
 
 Without `VITE_API_BASE=/api`, the app runs entirely client-side using
@@ -185,3 +192,33 @@ bot-protection mode (`auto`/`turnstile`/`recaptcha`/`disabled`), and the
 Turnstile **site key** (public — served via `GET /api/settings`, overrides
 `VITE_TURNSTILE_SITE_KEY`). Secret keys are never stored in the DB; the
 settings page only shows whether each secret is configured.
+
+## SEO / AEO / GEO setup
+
+The app ships with a full discoverability layer:
+
+- **`index.html`** — optimised title/description, canonical, hreflang (`en`/`de`/`x-default`),
+  Open Graph + Twitter cards (1200×630 `/og-image.png`, source `/og-image.svg`),
+  geographic meta tags, and a JSON-LD graph (Organization, WebSite,
+  SoftwareApplication, WebPage with `speakable`, FAQPage, HowTo).
+- **`public/robots.txt`** — allows all crawlers including AI answer-engine bots
+  (GPTBot, ClaudeBot, PerplexityBot, Google-Extended, …) and points at the sitemap.
+- **`public/sitemap.xml`** — the canonical root URL (the app is an SPA with hash
+  routes; only `/` is indexable — guide content is summarised in `/llms-full.txt`).
+- **`/llms.txt`** (short, link-first) and **`/llms-full.txt`** (complete plain-text
+  overview) per the llmstxt.org convention, for LLM/answer-engine consumption.
+- **`public/manifest.webmanifest`**, `/favicon.svg`, and a `<noscript>` content
+  block for no-JS visitors/crawlers.
+
+**Before first production deploy — set your real origin.** Canonical, OG, schema,
+sitemap, robots and llms URLs currently use the placeholder
+`https://promptforge.example.com`. Once the custom domain is attached, replace
+that string everywhere:
+
+```bash
+grep -rl "promptforge.example.com" index.html public/ | xargs sed -i "s|https://promptforge.example.com|https://YOUR-DOMAIN|g"
+```
+
+Then submit `https://YOUR-DOMAIN/sitemap.xml` in Google Search Console and Bing
+Webmaster Tools (Bing feeds ChatGPT search). Regenerate `/og-image.png` after
+changing `public/og-image.svg` with any SVG rasteriser (1200×630).

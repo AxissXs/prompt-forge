@@ -46,14 +46,23 @@ export function Explore({ onUseTemplate, onUseIdea, onViewProfile }: Props) {
   const [liked, setLiked] = useState<Set<string>>(new Set());
   const [cloningId, setCloningId] = useState<string | null>(null);
   const [cloneError, setCloneError] = useState("");
+  const PAGE_SIZE = 30;
+  const [hasMoreT, setHasMoreT] = useState(false);
+  const [hasMoreI, setHasMoreI] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [t, i] = await Promise.all([backend.listPublicTemplates(token), backend.listPublicIdeas(token)]);
+      const [t, i] = await Promise.all([
+        backend.listPublicTemplates(token, PAGE_SIZE, 0),
+        backend.listPublicIdeas(token, PAGE_SIZE, 0),
+      ]);
       setTemplates(t);
       setIdeas(i);
+      setHasMoreT(t.length === PAGE_SIZE);
+      setHasMoreI(i.length === PAGE_SIZE);
       setLiked(new Set([
         ...t.filter((x) => x.likedByMe).map((x) => x.id),
         ...i.filter((x) => x.likedByMe).map((x) => x.id),
@@ -66,6 +75,28 @@ export function Explore({ onUseTemplate, onUseIdea, onViewProfile }: Props) {
   }, [token]);
 
   useEffect(() => { refresh(); }, [refresh]);
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    setError("");
+    try {
+      if (tab === "templates") {
+        const fetched = await backend.listPublicTemplates(token, PAGE_SIZE, templates.length);
+        setTemplates((prev) => [...prev, ...fetched.filter((x) => !prev.some((p) => p.id === x.id))]);
+        setHasMoreT(fetched.length === PAGE_SIZE);
+        setLiked((prev) => new Set([...prev, ...fetched.filter((x) => x.likedByMe).map((x) => x.id)]));
+      } else {
+        const fetched = await backend.listPublicIdeas(token, PAGE_SIZE, ideas.length);
+        setIdeas((prev) => [...prev, ...fetched.filter((x) => !prev.some((p) => p.id === x.id))]);
+        setHasMoreI(fetched.length === PAGE_SIZE);
+        setLiked((prev) => new Set([...prev, ...fetched.filter((x) => x.likedByMe).map((x) => x.id)]));
+      }
+    } catch (e: any) {
+      setError(e?.message || "Could not load more");
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const like = async (kind: "template" | "idea", id: string) => {
     if (!token || liked.has(id)) return;
@@ -268,6 +299,18 @@ export function Explore({ onUseTemplate, onUseIdea, onViewProfile }: Props) {
             ))}
           </div>
         )
+      )}
+
+      {(tab === "templates" ? hasMoreT : hasMoreI) && (
+        <div className="flex justify-center">
+          <button
+            onClick={() => void loadMore()}
+            disabled={loadingMore}
+            className="px-5 py-[10px] rounded-full glass-soft text-[13px] font-[600] hover:bg-white/[.06] transition disabled:opacity-50"
+          >
+            {loadingMore ? "Loading…" : "Load more"}
+          </button>
+        </div>
       )}
 
       {!user && (

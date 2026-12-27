@@ -3,19 +3,194 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="PromptForge turns a raw product idea into a structured, ready-to-use coding agent prompt — guided strategy, tech stack picker, custom templates, and community Explore." />
+
+    <!-- ═══ SEO · REPLACE the placeholder origin below once the production
+         custom domain is attached (see DEPLOYMENT.md § SEO). The app is
+         origin-agnostic; canonical/OG/schema URLs just need the real host. ═══ -->
+    <title>PromptForge — Forge ideas into agent-ready briefs | AI coding prompt builder</title>
+    <meta name="description" content="PromptForge turns a raw product idea into a structured, production-ready coding-agent prompt: guided strategy frameworks, tech-stack picker with free-tier badges, conditional templates, case reports, and a community template market. Free to start, no sign-up required." />
+    <meta name="keywords" content="AI coding agent prompt, prompt builder, vibe coding, spec-driven development, Cursor prompt, Claude Code prompt, product brief generator, Business Model Canvas, Lean Canvas, tech stack picker, prompt templates, agentic coding" />
+    <meta name="author" content="PromptForge" />
+    <meta name="publisher" content="PromptForge" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <meta name="googlebot" content="index, follow" />
+    <link rel="canonical" href="https://promptforge.example.com/" />
+    <link rel="alternate" hreflang="en" href="https://promptforge.example.com/" />
+    <link rel="alternate" hreflang="de" href="https://promptforge.example.com/" />
+    <link rel="alternate" hreflang="x-default" href="https://promptforge.example.com/" />
     <meta name="theme-color" content="#0a0d18" />
-    <meta property="og:title" content="PromptForge — Idea → Agent Prompt" />
-    <meta property="og:description" content="Turn a raw product idea into a structured coding agent prompt in minutes." />
+
+    <!-- GEO (geographic) -->
+    <meta name="geo.region" content="DE-NW" />
+    <meta name="geo.placename" content="Köln, Nordrhein-Westfalen, Deutschland" />
+    <meta name="geo.position" content="50.9384;6.9603" />
+    <meta name="ICBM" content="50.9384, 6.9603" />
+
+    <!-- Open Graph -->
     <meta property="og:type" content="website" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23b7deff'/%3E%3Cstop offset='1' stop-color='%23ffb8f2'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fragment+Mono:ital@0;1&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-    <title>PromptForge — Idea → Agent Prompt</title>
+    <meta property="og:site_name" content="PromptForge" />
+    <meta property="og:title" content="PromptForge — Forge ideas into agent-ready briefs" />
+    <meta property="og:description" content="Turn a raw product idea into a structured coding-agent prompt in minutes: strategy, features, tech stack, conditional templates, case reports." />
+    <meta property="og:url" content="https://promptforge.example.com/" />
+    <meta property="og:image" content="https://promptforge.example.com/og-image.png" />
+    <meta property="og:image:secure_url" content="https://promptforge.example.com/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="PromptForge — forge ideas into agent-ready briefs" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="de_DE" />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PromptForge — Forge ideas into agent-ready briefs" />
+    <meta name="twitter:description" content="Turn a raw product idea into a structured coding-agent prompt in minutes. Free to start, no sign-up required." />
+    <meta name="twitter:image" content="https://promptforge.example.com/og-image.png" />
+    <meta name="twitter:image:alt" content="PromptForge — forge ideas into agent-ready briefs" />
+
+    <!-- Icons + PWA manifest -->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/og-image.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="mask-icon" href="/favicon.svg" color="#8bbcff" />
+
+    <!-- For AI crawlers / answer engines -->
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="PromptForge — llms.txt" />
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fragment+Mono:ital@0;1&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+
+    <!-- ═══ Structured data (JSON-LD): Organization + WebSite + SoftwareApplication + WebPage + FAQ + HowTo ═══ -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://promptforge.example.com/#organization",
+          "name": "PromptForge",
+          "url": "https://promptforge.example.com/",
+          "logo": "https://promptforge.example.com/favicon.svg",
+          "sameAs": ["https://github.com/AxissXs/prompt-forge"],
+          "description": "PromptForge turns raw product ideas into structured, production-ready coding-agent prompts."
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://promptforge.example.com/#website",
+          "url": "https://promptforge.example.com/",
+          "name": "PromptForge",
+          "alternateName": "PromptForge — Forge ideas into agent-ready briefs",
+          "publisher": { "@id": "https://promptforge.example.com/#organization" },
+          "inLanguage": ["en", "de"],
+          "description": "Guided idea-to-prompt builder with strategy frameworks, a tech-stack picker, conditional prompt templates, and a community template market."
+        },
+        {
+          "@type": "SoftwareApplication",
+          "@id": "https://promptforge.example.com/#app",
+          "name": "PromptForge",
+          "url": "https://promptforge.example.com/",
+          "applicationCategory": "DeveloperApplication",
+          "operatingSystem": "Web",
+          "browserRequirements": "Requires JavaScript",
+          "softwareVersion": "2.2.0",
+          "license": "https://opensource.org/licenses/MIT",
+          "isAccessibleForFree": true,
+          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+          "publisher": { "@id": "https://promptforge.example.com/#organization" },
+          "featureList": [
+            "Guided 10-step idea builder (Vision, Strategy, Audience, Brand, Features, Tech, Data, Business, Delivery, Generate)",
+            "Strategy frameworks: Business Model Canvas, Lean Canvas, Jobs-to-be-Done, Value Proposition Canvas",
+            "Tech-stack picker with free-tier badges across 15 categories including cache",
+            "Conditional prompt templates that omit empty sections and label assumptions",
+            "Custom template editor (Prompt Studio) with placeholder variables",
+            "Community Explore feed of public templates and ideas",
+            "Freelancer/team marketplace for building submitted ideas",
+            "AI Studio (bring-your-own-key): proposal builder, insights, story-to-form, quick prompt, MCP server tester",
+            "Case report export (Markdown and print/PDF) and journey bundle (AGENTS.md, PROMPT.md, ROADMAP.md, README.md, spec.json)",
+            "English/German interface switcher, Gravatar avatars, data-usage opt-out"
+          ]
+        },
+        {
+          "@type": "WebPage",
+          "@id": "https://promptforge.example.com/#webpage",
+          "url": "https://promptforge.example.com/",
+          "name": "PromptForge — Forge ideas into agent-ready briefs",
+          "isPartOf": { "@id": "https://promptforge.example.com/#website" },
+          "about": { "@id": "https://promptforge.example.com/#app" },
+          "inLanguage": "en",
+          "speakable": {
+            "@type": "SpeakableSpecification",
+            "cssSelector": ["h1", "main p"]
+          }
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "What is PromptForge?",
+              "acceptedAnswer": { "@type": "Answer", "text": "PromptForge is a free web app that turns a raw product idea into a structured, production-ready prompt for AI coding agents. A guided 10-step builder captures vision, strategy, audience, brand, features, tech stack, data, business model, delivery and quality requirements, then renders them through conditional templates into a clean engineering brief." }
+            },
+            {
+              "@type": "Question",
+              "name": "How do I create a coding-agent prompt with PromptForge?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Open the Idea Builder, fill in as much or as little as you know across the ten steps (empty fields are omitted, never padded with placeholders), optionally pick your stack using the free-tier badges, then open the Generate step, choose a built-in or custom template, copy or download the prompt, and paste it into your coding agent." }
+            },
+            {
+              "@type": "Question",
+              "name": "Is PromptForge free?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Yes. The builder, templates, Explore feed and exports are free with no sign-up required to start. Accounts (needed for publishing, cloud sync and the marketplace) are also free. The optional AI Studio uses your own API key, so AI usage is billed by your provider, not by PromptForge." }
+            },
+            {
+              "@type": "Question",
+              "name": "Which coding agents does the generated prompt work with?",
+              "acceptedAnswer": { "@type": "Answer", "text": "The output is plain Markdown structured like a senior-engineer brief, so it works with any modern coding agent or LLM — including Cursor, Claude Code, Codex, GitHub Copilot and generic chat models. PromptForge also exports an AGENTS.md/PROMPT.md/ROADMAP.md bundle for the repository you are about to build." }
+            },
+            {
+              "@type": "Question",
+              "name": "What happens to sections I leave empty?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Conditional template sections are omitted entirely — no empty headings, no 'TBD' filler, no dangling labels. Where an agent genuinely needs a technical default, the template uses an explicit else-branch labelled as an assumption, and an appendix lists the fields you provided versus the defaults so the agent knows what is fact and what is inferred." }
+            },
+            {
+              "@type": "Question",
+              "name": "Can I use my own prompt templates?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Yes. The Prompt Studio lets you write custom templates with {{variable}} placeholders and conditional {{#if}} sections, save multiple versions, publish them to the community Explore feed, and reuse templates published by other users." }
+            },
+            {
+              "@type": "Question",
+              "name": "Does PromptForge sell or train on my data?",
+              "acceptedAnswer": { "@type": "Answer", "text": "No. You keep full ownership of your ideas. Content is only public if you explicitly publish it, and a profile toggle (data opt-out) excludes your content from platform analytics and admin top-lists. Ideas saved locally never leave your browser unless you sign in and sync." }
+            }
+          ]
+        },
+        {
+          "@type": "HowTo",
+          "name": "How to generate a coding-agent prompt with PromptForge",
+          "description": "Turn a raw product idea into a structured, production-ready coding-agent prompt in about ten minutes.",
+          "step": [
+            { "@type": "HowToStep", "position": 1, "name": "Describe the vision", "text": "Add your project name, one-liner and elevator pitch, and choose the project type (web app, SaaS, mobile, API, extension or AI agent)." },
+            { "@type": "HowToStep", "position": 2, "name": "Pick a strategy framework", "text": "Work through Business Model Canvas, Lean Canvas, Jobs-to-be-Done or Value Proposition Canvas — or the free-form strategy fields." },
+            { "@type": "HowToStep", "position": 3, "name": "Define audience, brand and features", "text": "Name your primary audience and personas, set brand direction, and list core (P0) features plus an explicit out-of-scope list." },
+            { "@type": "HowToStep", "position": 4, "name": "Choose your tech stack", "text": "Pick from 15 categories; services with usable free tiers are badged FREE TIER to keep early costs down." },
+            { "@type": "HowToStep", "position": 5, "name": "Generate and export", "text": "Open the Generate step, pick a template, then copy the prompt, download it as .txt, export the spec JSON, or download the full case report and journey bundle." }
+          ]
+        }
+      ]
+    }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <!-- Content for no-JS visitors and crawlers: the app itself needs JavaScript. -->
+    <noscript>
+      <main style="max-width:760px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;color:#e9f1ff;background:#0a0d18">
+        <h1>PromptForge — Forge ideas into agent-ready briefs</h1>
+        <p>PromptForge turns a raw product idea into a structured, production-ready coding-agent prompt. A guided ten-step builder (Vision, Strategy, Audience, Brand, Features, Tech Forge, Data, Business, Delivery, Generate) captures what you know; conditional templates omit what you don't, with no empty sections or placeholder filler. Pick your stack from 15 categories with free-tier badges, write custom templates in the Prompt Studio, explore community templates, or export a full case report and journey bundle (AGENTS.md, PROMPT.md, ROADMAP.md).</p>
+        <p>Free to start, no sign-up required, MIT licensed. Enable JavaScript to use the builder, or read <a href="/llms.txt">llms.txt</a> for a complete plain-text overview.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

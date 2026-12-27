@@ -37,9 +37,10 @@ export function StepTech({ form, updateTech }: Props) {
                           : "glass-soft border-[#ffffff14] text-[#d6e7ff] hover:bg-white/[.045]",
                       )}
                     >
-                      <div className="font-[600] flex items-center gap-2">
+                      <div className="font-[600] flex items-center gap-2 flex-wrap">
                         {opt.name}
                         {opt.rec && <span className="text-[10px] px-[7px] py-[2px] rounded-full bg-[#b0ffe9] text-[#053529] mono">RECOMMENDED</span>}
+                        {opt.free && <span className="text-[10px] px-[7px] py-[2px] rounded-full bg-[#ffe9a8] text-[#4a3500] mono" title="Has a usable free tier">FREE TIER</span>}
                         {opt.tag && !opt.rec && <span className="text-[10px] text-[#8cb4e2] mono">{opt.tag}</span>}
                       </div>
                       <div className={classNames("text-[11px]", selected ? "text-[#2b5168]" : "text-[#8aa7cd]")}>{opt.blurb}</div>

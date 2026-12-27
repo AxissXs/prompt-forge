@@ -84,7 +84,7 @@ export async function handleAuth(req: Request, env: Env, db: Sql): Promise<Respo
     const rows = await db`
       insert into users (email, username, password_hash)
       values (${email}, ${username}, ${await hashPassword(password)})
-      returning id, email, username, display_name, avatar_url, website_url, social_links, role, created_at`;
+      returning id, email, username, display_name, avatar_url, website_url, social_links, data_opt_out, role, created_at`;
     const user = toPublicUser(rows[0], env);
     const token = await createSession(db, user.id);
     return json(req, env, { token, user });
@@ -105,7 +105,7 @@ export async function handleAuth(req: Request, env: Env, db: Sql): Promise<Respo
     if ((await recentFailureCount(db, email, ip)) >= MAX_FAILURES)
       return json(req, env, { error: "Too many failed attempts — try again in a few minutes" }, 429);
     const rows = await db`
-      select id, email, username, password_hash, display_name, avatar_url, website_url, social_links, role, banned_at, created_at
+      select id, email, username, password_hash, display_name, avatar_url, website_url, social_links, data_opt_out, role, banned_at, created_at
       from users where lower(email) = ${email} limit 1`;
     const u = rows[0];
     if (!u || !(await verifyPassword(password, u.password_hash))) {

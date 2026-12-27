@@ -136,7 +136,9 @@ export function Dashboard({ localSessions, localTemplates, onOpenIdea, onEditTem
       } else {
         const session = localSessionById.get(clientId);
         if (!session) throw new Error("This idea isn't on this device, so it can't be published from here");
-        await backend.publishIdea(token, session, session.data.vision.platformTarget);
+        // Tags come from the dashboard row (loaded via /api/me); platformTarget is NOT tags.
+        const row = content?.ideas.find((i) => i.clientId === clientId);
+        await backend.publishIdea(token, session, row?.tags ?? []);
         flash("Idea published to Explore");
       }
       await refresh();
@@ -273,12 +275,20 @@ export function Dashboard({ localSessions, localTemplates, onOpenIdea, onEditTem
                       >
                         Edit
                       </button>
-                      <button
-                        type="button" className={smallBtn} disabled={busyKey === `tpl:${t.clientId}`}
-                        onClick={() => void toggleTemplatePublish(t.clientId, t.isPublic)}
-                      >
-                        {t.isPublic ? "Unpublish" : "Publish"}
-                      </button>
+                      {t.isPublic ? (
+                        <button
+                          type="button" className={smallBtn} disabled={busyKey === `tpl:${t.clientId}`}
+                          onClick={() => void toggleTemplatePublish(t.clientId, t.isPublic)}
+                        >
+                          Unpublish
+                        </button>
+                      ) : (
+                        <ConfirmButton
+                          label="Publish" confirmLabel="Confirm publish?"
+                          className={smallBtn} disabled={busyKey === `tpl:${t.clientId}`}
+                          onConfirm={() => void toggleTemplatePublish(t.clientId, false)}
+                        />
+                      )}
                       <ConfirmButton
                         label="Delete" confirmLabel="Confirm delete"
                         onConfirm={() => void deleteTemplate(t.clientId)}
@@ -314,12 +324,20 @@ export function Dashboard({ localSessions, localTemplates, onOpenIdea, onEditTem
                       >
                         Open
                       </button>
-                      <button
-                        type="button" className={smallBtn} disabled={busyKey === `idea:${idea.clientId}`}
-                        onClick={() => void toggleIdeaPublish(idea.clientId, idea.isPublic)}
-                      >
-                        {idea.isPublic ? "Unpublish" : "Publish"}
-                      </button>
+                      {idea.isPublic ? (
+                        <button
+                          type="button" className={smallBtn} disabled={busyKey === `idea:${idea.clientId}`}
+                          onClick={() => void toggleIdeaPublish(idea.clientId, idea.isPublic)}
+                        >
+                          Unpublish
+                        </button>
+                      ) : (
+                        <ConfirmButton
+                          label="Publish" confirmLabel="Confirm publish?"
+                          className={smallBtn} disabled={busyKey === `idea:${idea.clientId}`}
+                          onConfirm={() => void toggleIdeaPublish(idea.clientId, false)}
+                        />
+                      )}
                       <ConfirmButton
                         label="Delete" confirmLabel="Confirm delete"
                         onConfirm={() => void deleteIdea(idea.clientId)}

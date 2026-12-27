@@ -2,9 +2,11 @@ import type {
   AuthSession, User, FormData, PromptTemplate, Session, SocialLink,
   PublicTemplate, PublicIdea, PublicProfile, SharedIdea, MyLibrary,
   PublicSettings, MyContent, AdminOverview, AdminUserRow, AdminContentRow, AdminSettingsView,
+  MarketplaceListing, MarketplaceInquiry,
 } from "../types";
 import { uid } from "../utils/uid";
 import { normalizeFormData } from "../utils/normalize";
+import { validateSocialLink } from "../utils/socialLinks";
 
 /**
  * Backend abstraction — one interface, two implementations:
@@ -25,6 +27,12 @@ export type ProfilePatch = {
   avatarUrl?: string;
   websiteUrl?: string;
   socialLinks?: SocialLink[];
+  dataOptOut?: boolean;
+};
+
+export type MarketplaceListingInput = {
+  title: string; bio: string; skills: string[];
+  rate?: string; availability: string; websiteUrl?: string;
 };
 
 type LikeResult = { likes: number; liked: boolean };
@@ -34,8 +42,8 @@ export interface BackendApi {
   register(email: string, username: string, password: string, recaptchaToken: string): Promise<AuthSession>;
   login(email: string, password: string, recaptchaToken: string): Promise<AuthSession>;
   logout(token: string): Promise<void>;
-  listPublicTemplates(token?: string | null): Promise<PublicTemplate[]>;
-  listPublicIdeas(token?: string | null): Promise<PublicIdea[]>;
+  listPublicTemplates(token?: string | null, limit?: number, offset?: number): Promise<PublicTemplate[]>;
+  listPublicIdeas(token?: string | null, limit?: number, offset?: number): Promise<PublicIdea[]>;
   getPublicIdea(id: string): Promise<PublicIdea | null>;
   publishTemplate(token: string, template: PromptTemplate): Promise<void>;
   unpublishTemplate(token: string, clientId: string): Promise<void>;
@@ -44,7 +52,11 @@ export interface BackendApi {
   getMyLibrary(token: string): Promise<MyLibrary>;
   like(token: string, kind: "template" | "idea", id: string): Promise<LikeResult>;
   useTemplate(token: string | null, id: string): Promise<void>;
-  createShareLink(token: string, session: Session): Promise<string>;
+  createShareLink(token: string, session: Session, tags?: string[]): Promise<string>;
+  listMarketplace(token?: string | null): Promise<MarketplaceListing[]>;
+  createMarketplaceListing(token: string, input: MarketplaceListingInput): Promise<void>;
+  sendMarketplaceInquiry(token: string, listingId: string, message: string, contact?: string): Promise<void>;
+  getMyMarketplaceInquiries(token: string): Promise<MarketplaceInquiry[]>;
   resolveShare(token: string): Promise<SharedIdea | null>;
   getUserProfile(username: string): Promise<PublicProfile | null>;
   updateProfile(token: string, patch: ProfilePatch): Promise<User>;
@@ -86,6 +98,7 @@ function normalizeUser(raw: any): User {
     socialLinks: Array.isArray(raw?.socialLinks ?? raw?.social_links)
       ? (raw?.socialLinks ?? raw?.social_links)
       : undefined,
+    dataOptOut: raw?.dataOptOut === true || raw?.data_opt_out === true,
     createdAt: toEpoch(raw?.createdAt ?? raw?.created_at),
   };
 }
@@ -177,12 +190,14 @@ const remote: BackendApi = {
       /* best-effort: the client discards the token either way */
     }
   },
-  async listPublicTemplates(token) {
-    const data = await apiJson<any>("/explore?kind=templates", { headers: authHeaders(token) });
+  async listPublicTemplates(token, limit, offset) {
+    const qs = limit !== undefined ? `&limit=${limit}&offset=${offset ?? 0}` : "";
+    const data = await apiJson<any>(`/explore?kind=templates${qs}`, { headers: authHeaders(token) });
     return (Array.isArray(data.items) ? data.items : []).map(normalizePublicTemplate);
   },
-  async listPublicIdeas(token) {
-    const data = await apiJson<any>("/explore?kind=ideas", { headers: authHeaders(token) });
+  async listPublicIdeas(token, limit, offset) {
+    const qs = limit !== undefined ? `&limit=${limit}&offset=${offset ?? 0}` : "";
+    const data = await apiJson<any>(`/explore?kind=ideas${qs}`, { headers: authHeaders(token) });
     return (Array.isArray(data.items) ? data.items : []).map(normalizePublicIdea);
   },
   async getPublicIdea(id) {
@@ -226,10 +241,36 @@ const remote: BackendApi = {
       /* usage counters are best-effort telemetry */
     }
   },
-  async createShareLink(token, s) {
-    const data = await apiJson<any>("/share", postJson(token, { clientId: s.id, name: s.name, data: s.data }));
+  async createShareLink(token, s, tags) {
+    const payload: Record<string, unknown> = { clientId: s.id, name: s.name, data: s.data };
+    if (tags !== undefined) payload.tags = tags;
+    const data = await apiJson<any>("/share", postJson(token, payload));
     if (!data?.token) throw new Error("Failed to create share link");
     return data.token as string;
+  },
+  async listMarketplace(token) {
+    const data = await apiJson<any>("/marketplace", { headers: authHeaders(token) });
+    return (Array.isArray(data.items) ? data.items : []).map((r: any) => ({
+      id: String(r.id), userId: String(r.userId), username: String(r.username ?? "unknown"),
+      displayName: r.displayName ?? undefined, title: String(r.title ?? ""), bio: String(r.bio ?? ""),
+      skills: Array.isArray(r.skills) ? r.skills.filter((x: unknown) => typeof x === "string") : [],
+      rate: r.rate ?? undefined, availability: String(r.availability ?? "Open to projects"),
+      websiteUrl: r.websiteUrl ?? undefined, createdAt: toEpoch(r.createdAt),
+    }));
+  },
+  async createMarketplaceListing(token, input) {
+    await apiJson("/marketplace", postJson(token, { action: "create", ...input }));
+  },
+  async sendMarketplaceInquiry(token, listingId, message, contact) {
+    await apiJson("/marketplace", postJson(token, { action: "inquire", listingId, message, contact }));
+  },
+  async getMyMarketplaceInquiries(token) {
+    const data = await apiJson<any>("/marketplace?view=inbox", { headers: authHeaders(token) });
+    return (Array.isArray(data.items) ? data.items : []).map((r: any) => ({
+      id: String(r.id), listingId: String(r.listingId), listingTitle: r.listingTitle ?? undefined,
+      fromUsername: String(r.fromUsername ?? ""), message: String(r.message ?? ""),
+      contact: r.contact ?? undefined, createdAt: toEpoch(r.createdAt),
+    }));
   },
   async resolveShare(token) {
     const r = await apiFetch(`/share?token=${encodeURIComponent(token)}`);
@@ -241,6 +282,7 @@ const remote: BackendApi = {
       name: String(data.item.name ?? "Untitled"),
       data: normalizeFormData(data.item.data),
       ownerName: String(data.item.ownerName ?? data.item.owner_name ?? "someone"),
+      tags: Array.isArray(data.item.tags) ? data.item.tags.filter((t: unknown) => typeof t === "string") : [],
     };
   },
   async getUserProfile(username) {
@@ -286,12 +328,14 @@ const remote: BackendApi = {
         projectType: r.projectType, isPublic: Boolean(r.isPublic),
         likes: Number(r.likes ?? 0) || 0, uses: Number(r.uses ?? 0) || 0,
         updatedAt: Number(r.updatedAt ?? 0) || 0,
+        content: typeof r.content === "string" ? r.content : "",
       })),
       ideas: (Array.isArray(data.ideas) ? data.ideas : []).map((r: any) => ({
         id: String(r.id), clientId: String(r.clientId), name: String(r.name ?? "Untitled"),
         projectName: String(r.projectName ?? r.name ?? "Untitled"),
         projectType: r.projectType, isPublic: Boolean(r.isPublic),
         likes: Number(r.likes ?? 0) || 0, updatedAt: Number(r.updatedAt ?? 0) || 0,
+        tags: Array.isArray(r.tags) ? r.tags.filter((t: unknown) => typeof t === "string") : [],
       })),
     };
   },
@@ -364,6 +408,7 @@ const LS = {
   users: "pf_users", pubT: "pf_public_templates", pubI: "pf_public_ideas",
   shares: "pf_shares", likes: "pf_likes_v1",
   sessions: "promptforge_sessions_v3", customTemplates: "promptforge_custom_templates_v1",
+  listings: "pf_marketplace_listings_v1", inquiries: "pf_marketplace_inquiries_v1",
 };
 type StoredUser = User & { passwordHash: string };
 const read = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
@@ -460,19 +505,21 @@ const local: BackendApi = {
     return { token: `local-${u.id}`, user: stripUser(u) };
   },
   async logout() { /* no-op locally */ },
-  async listPublicTemplates(token) {
+  async listPublicTemplates(token, limit, offset) {
     await delay(120);
     const liked = likedIdsFor(userIdFromToken(token));
-    return read<PublicTemplate[]>(LS.pubT, [])
+    const all = read<PublicTemplate[]>(LS.pubT, [])
       .sort((a, b) => b.likes - a.likes || b.publishedAt - a.publishedAt)
       .map((t) => ({ ...t, likedByMe: liked.has(t.id) }));
+    return limit !== undefined ? all.slice(offset ?? 0, (offset ?? 0) + limit) : all;
   },
-  async listPublicIdeas(token) {
+  async listPublicIdeas(token, limit, offset) {
     await delay(120);
     const liked = likedIdsFor(userIdFromToken(token));
-    return read<PublicIdea[]>(LS.pubI, [])
+    const all = read<PublicIdea[]>(LS.pubI, [])
       .sort((a, b) => b.likes - a.likes || b.publishedAt - a.publishedAt)
       .map((i) => ({ ...i, likedByMe: liked.has(i.id), data: i.data ? normalizeFormData(i.data) : i.data }));
+    return limit !== undefined ? all.slice(offset ?? 0, (offset ?? 0) + limit) : all;
   },
   async getPublicIdea(id) {
     await delay(80);
@@ -524,7 +571,7 @@ const local: BackendApi = {
       write(LS.pubT, list);
     }
   },
-  async createShareLink(token, s) {
+  async createShareLink(token, s, tags) {
     const author = findLocalUser(userIdFromToken(token));
     const shareToken = uid();
     const shares = read<Record<string, any>>(LS.shares, {});
@@ -533,9 +580,59 @@ const local: BackendApi = {
       data: normalizeFormData(s.data),
       ownerName: author?.username ?? "someone",
       sessionId: s.id,
+      tags: tags ?? [],
     };
     write(LS.shares, shares);
     return shareToken;
+  },
+  async listMarketplace(_token) {
+    await delay(120);
+    const users = read<StoredUser[]>(LS.users, []);
+    return read<MarketplaceListing[]>(LS.listings, [])
+      .map((l) => {
+        const u = users.find((x) => x.id === l.userId);
+        return { ...l, username: l.username || u?.username || "unknown", displayName: l.displayName ?? u?.displayName };
+      })
+      .sort((a, b) => b.createdAt - a.createdAt);
+  },
+  async createMarketplaceListing(token, input) {
+    await delay(120);
+    const author = findLocalUser(userIdFromToken(token));
+    if (!author) throw new Error("Please sign in again");
+    const listings = read<MarketplaceListing[]>(LS.listings, []);
+    const existing = listings.findIndex((x) => x.userId === author.id);
+    const entry: MarketplaceListing = {
+      id: existing >= 0 ? listings[existing].id : uid(),
+      userId: author.id, username: author.username, displayName: author.displayName,
+      title: input.title, bio: input.bio, skills: input.skills,
+      rate: input.rate || undefined, availability: input.availability || "Open to projects",
+      websiteUrl: input.websiteUrl || undefined,
+      createdAt: existing >= 0 ? listings[existing].createdAt : Date.now(),
+    };
+    if (existing >= 0) listings[existing] = entry; else listings.unshift(entry);
+    write(LS.listings, listings);
+  },
+  async sendMarketplaceInquiry(token, listingId, message, contact) {
+    await delay(120);
+    const author = findLocalUser(userIdFromToken(token));
+    if (!author) throw new Error("Please sign in again");
+    const listings = read<MarketplaceListing[]>(LS.listings, []);
+    const listing = listings.find((x) => x.id === listingId);
+    if (!listing) throw new Error("listing not found");
+    if (listing.userId === author.id) throw new Error("This is your own listing");
+    const inquiries = read<MarketplaceInquiry[]>(LS.inquiries, []);
+    inquiries.unshift({
+      id: uid(), listingId, listingTitle: listing.title,
+      fromUsername: author.username, message, contact: contact || undefined, createdAt: Date.now(),
+    });
+    write(LS.inquiries, inquiries);
+  },
+  async getMyMarketplaceInquiries(token) {
+    await delay(120);
+    const me = findLocalUser(userIdFromToken(token));
+    if (!me) return [];
+    const myListingIds = new Set(read<MarketplaceListing[]>(LS.listings, []).filter((x) => x.userId === me.id).map((x) => x.id));
+    return read<MarketplaceInquiry[]>(LS.inquiries, []).filter((x) => myListingIds.has(x.listingId));
   },
   async resolveShare(token) {
     await delay(120);
@@ -546,6 +643,7 @@ const local: BackendApi = {
       name: String(item.name ?? "Untitled"),
       data: normalizeFormData(item.data),
       ownerName: String(item.ownerName ?? item.owner_name ?? "someone"),
+      tags: Array.isArray(item.tags) ? item.tags.filter((t: unknown) => typeof t === "string") : [],
     };
   },
   async getUserProfile(username) {
@@ -567,8 +665,15 @@ const local: BackendApi = {
     if (patch.avatarUrl !== undefined) users[idx].avatarUrl = patch.avatarUrl.trim() || undefined;
     if (patch.websiteUrl !== undefined) users[idx].websiteUrl = patch.websiteUrl.trim() || undefined;
     if (patch.socialLinks !== undefined) {
-      users[idx].socialLinks = patch.socialLinks.filter((s) => s.platform.trim() && s.url.trim());
+      users[idx].socialLinks = patch.socialLinks
+        .filter((s) => s.platform.trim() && s.url.trim())
+        .map((s) => {
+          const err = validateSocialLink(s.platform, s.url);
+          if (err) throw new Error(err);
+          return s;
+        });
     }
+    if (patch.dataOptOut !== undefined) users[idx].dataOptOut = patch.dataOptOut;
     write(LS.users, users);
     return stripUser(users[idx]);
   },
@@ -592,7 +697,7 @@ const local: BackendApi = {
       return {
         id: pub?.id ?? t.id, clientId: t.id, name: t.name, projectType: t.projectType,
         isPublic: Boolean(pub), likes: pub?.likes ?? 0, uses: pub?.uses ?? 0,
-        updatedAt: t.updatedAt ?? t.createdAt ?? 0,
+        updatedAt: t.updatedAt ?? t.createdAt ?? 0, content: t.content,
       };
     });
     const ideaRows = sessions.map((s) => {
@@ -602,7 +707,7 @@ const local: BackendApi = {
         id: pub?.id ?? s.id, clientId: s.id, name: s.name,
         projectName: data.vision.projectName || s.name,
         projectType: data.vision.projectType, isPublic: Boolean(pub),
-        likes: pub?.likes ?? 0, updatedAt: s.updatedAt ?? 0,
+        likes: pub?.likes ?? 0, updatedAt: s.updatedAt ?? 0, tags: pub?.tags ?? [],
       };
     });
     return {
